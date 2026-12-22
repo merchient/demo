@@ -1,0 +1,221 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Personalize and schedule an e-card</title>
+<style>
+  :root { --accent: #c2410c; --ink: #1f2937; --muted: #6b7280; --line: #e5e7eb; --bg: #fafaf9; }
+  * { box-sizing: border-box; }
+  body { margin: 0; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif; color: var(--ink); background: var(--bg); line-height: 1.5; }
+  main { max-width: 760px; margin: 0 auto; padding: 32px 20px 48px; }
+  h1 { font-size: 1.6rem; margin: 0 0 6px; }
+  .lead { color: var(--muted); margin: 0 0 28px; }
+  h2 { font-size: 1.1rem; margin: 32px 0 12px; }
+  .cards { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 12px; }
+  .card { border: 2px solid var(--line); border-radius: 12px; padding: 14px; background: #fff; cursor: pointer; text-align: left; font: inherit; color: inherit; }
+  .card.sel { border-color: var(--accent); box-shadow: 0 0 0 3px #fed7aa; }
+  .card .art { height: 64px; border-radius: 8px; margin-bottom: 8px; }
+  .card b { display: block; font-size: .95rem; }
+  .card span { color: var(--muted); font-size: .85rem; }
+  .grid { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; }
+  @media (max-width: 560px) { .grid { grid-template-columns: 1fr; } }
+  label { display: block; font-size: .9rem; font-weight: 600; margin-bottom: 4px; }
+  input[type=text], input[type=email], input[type=datetime-local], textarea { width: 100%; padding: 10px; border: 1px solid #d1d5db; border-radius: 8px; font: inherit; background: #fff; }
+  textarea { min-height: 70px; }
+  .full { grid-column: 1 / -1; }
+  .check { display: flex; align-items: center; gap: 8px; font-weight: 400; }
+  .hint { color: var(--muted); font-size: .82rem; }
+  button.run { margin-top: 20px; background: var(--accent); color: #fff; border: 0; border-radius: 8px; padding: 12px 22px; font: inherit; font-weight: 600; cursor: pointer; }
+  .panel { background: #fff; border: 1px solid var(--line); border-radius: 12px; padding: 18px; margin-top: 12px; }
+  .badge { display: inline-block; padding: 2px 10px; border-radius: 999px; font-size: .82rem; font-weight: 600; background: #ffedd5; color: var(--accent); }
+  .err { color: #b91c1c; }
+  .msg { border-left: 3px solid var(--accent); padding: 8px 12px; margin: 10px 0; background: #fffaf5; white-space: pre-wrap; font-size: .92rem; }
+  .meta { color: var(--muted); font-size: .85rem; }
+  pre { background: #f3f4f6; padding: 12px; border-radius: 8px; overflow-x: auto; font-size: .8rem; }
+  ol li { margin-bottom: 6px; }
+  footer { margin-top: 40px; color: var(--muted); font-size: .85rem; text-align: center; }
+</style>
+</head>
+<body>
+<main>
+  <h1>Pick a card, personalize it, and schedule it by email and SMS</h1>
+  <p class="lead">A working sample on made-up data. The real build connects to your existing website, your payment gateway, an email service and an SMS provider.</p>
+
+  <h2>1. Choose a card</h2>
+  <div class="cards" id="cards"></div>
+
+  <h2>2. Personalize and schedule</h2>
+  <div class="grid">
+    <div><label for="toName">To</label><input type="text" id="toName" value="Maya"></div>
+    <div><label for="fromName">From</label><input type="text" id="fromName" value="Leo"></div>
+    <div class="full"><label for="message">Personal message (optional)</label><textarea id="message">Have a great day!</textarea></div>
+    <div><label for="email">Recipient email</label><input type="email" id="email" value="maya@example.com"><div class="hint">Leave blank to skip email.</div></div>
+    <div><label>Text message</label><label class="check"><input type="checkbox" id="sms" checked> Also send by SMS</label><div class="hint">The mobile number is collected at checkout.</div></div>
+    <div><label for="sendAt">Send on</label><input type="datetime-local" id="sendAt" value="2027-01-05T09:00"><div class="hint">Clear it to send right away.</div></div>
+    <div><label for="now">Current time (for the demo)</label><input type="datetime-local" id="now" value="2026-12-23T10:00"></div>
+  </div>
+  <button class="run" id="run">Run</button>
+
+  <h2>3. What gets sent</h2>
+  <div class="panel" id="out"></div>
+
+  <h2>How the real build works</h2>
+  <ol>
+    <li>Customer picks an animated card on your website and pays through your payment gateway.</li>
+    <li>After payment, they enter to/from names, a message, the recipient's email and/or mobile, and "now" or a date and time.</li>
+    <li>The order is saved as queue entries like the ones above; a scheduled job (PHP cron) sends each one at its time through the email service and SMS provider.</li>
+    <li>Each message carries a private link that opens the animated card, like an e-invitation.</li>
+    <li>An admin area lets you upload new cards, set titles and occasions, and see the send queue and delivery status.</li>
+  </ol>
+
+  <footer>Sample by Merchient</footer>
+</main>
+
+<script>
+window.CARD_CATALOG = {
+  c1: { title: "Happy Birthday Balloons", occasion: "birthday", art: "linear-gradient(135deg,#fecaca,#fde68a)" },
+  c2: { title: "Thank You Garden", occasion: "thank-you", art: "linear-gradient(135deg,#bbf7d0,#a7f3d0)" },
+  c3: { title: "Holiday Snowfall", occasion: "holiday", art: "linear-gradient(135deg,#bfdbfe,#e0e7ff)" },
+  c4: { title: "Congrats Confetti", occasion: "congratulations", art: "linear-gradient(135deg,#fbcfe8,#ddd6fe)" }
+};
+
+window.sampleLogic = function (input) {
+  var cards = window.CARD_CATALOG;
+  var toName = (input.toName || "").trim();
+  var fromName = (input.fromName || "").trim();
+  var email = (input.email || "").trim();
+  var sms = !!input.sms;
+  var message = (input.message || "").trim();
+  var sendAtIn = (input.sendAt || "").trim();
+  var now = input.now;
+  var card = cards[input.cardId];
+  var errors = [];
+
+  if (!toName) errors.push("Recipient name is required.");
+  if (!fromName) errors.push("Sender name is required.");
+  if (!card) errors.push("Pick a card.");
+  if (!email && !sms) errors.push("Pick at least one delivery channel.");
+  if (email && !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email)) errors.push("Email address looks invalid.");
+  if (sendAtIn && sendAtIn < now) errors.push("Send date is in the past.");
+  if (errors.length) return { ok: false, errors: errors, queue: [] };
+
+  var sendAt = sendAtIn || now;
+  var status = sendAtIn ? "scheduled" : "send_now";
+  var slug = toName.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "");
+  var link = "https://cards.example.com/c/" + input.cardId + "-" + slug + "-" + sendAt.slice(0, 10).replace(/-/g, "");
+
+  var queue = [];
+  if (email) {
+    queue.push({
+      channel: "email",
+      to: email,
+      sendAt: sendAt,
+      subject: fromName + " sent you a card: " + card.title,
+      body: "Hi " + toName + ",\n\n" + fromName + " sent you a " + card.occasion + " card.\n" +
+            (message ? "\"" + message + "\"\n" : "") + "Open your card: " + link
+    });
+  }
+  if (sms) {
+    var text = toName + ", " + fromName + " sent you a " + card.occasion + " card! Open: " + link;
+    if (text.length > 160) text = text.slice(0, 157) + "...";
+    queue.push({ channel: "sms", to: "recipient mobile", sendAt: sendAt, body: text });
+  }
+  return { ok: true, status: status, card: card.title, sendAt: sendAt, queue: queue, errors: [] };
+};
+
+window.SAMPLE_TESTS = [
+  {
+    input: { cardId: "c1", toName: "Maya", fromName: "Leo", email: "maya@example.com", sms: true, message: "Have a great day!", sendAt: "2027-01-05T09:00", now: "2026-12-23T10:00" },
+    expect: { ok: true, status: "scheduled", card: "Happy Birthday Balloons", sendAt: "2027-01-05T09:00", queue: [
+      { channel: "email", to: "maya@example.com", sendAt: "2027-01-05T09:00", subject: "Leo sent you a card: Happy Birthday Balloons", body: "Hi Maya,\n\nLeo sent you a birthday card.\n\"Have a great day!\"\nOpen your card: https://cards.example.com/c/c1-maya-20270105" },
+      { channel: "sms", to: "recipient mobile", sendAt: "2027-01-05T09:00", body: "Maya, Leo sent you a birthday card! Open: https://cards.example.com/c/c1-maya-20270105" }
+    ], errors: [] }
+  },
+  {
+    input: { cardId: "c2", toName: "Ana Ruiz", fromName: "Team Northwind", email: "ana@example.com", sms: false, message: "", sendAt: "", now: "2026-12-23T10:00" },
+    expect: { ok: true, status: "send_now", card: "Thank You Garden", sendAt: "2026-12-23T10:00", queue: [
+      { channel: "email", to: "ana@example.com", sendAt: "2026-12-23T10:00", subject: "Team Northwind sent you a card: Thank You Garden", body: "Hi Ana Ruiz,\n\nTeam Northwind sent you a thank-you card.\nOpen your card: https://cards.example.com/c/c2-ana-ruiz-20261223" }
+    ], errors: [] }
+  },
+  {
+    input: { cardId: "c3", toName: "Sam", fromName: "Kit", email: "sam@example.com", sms: false, message: "", sendAt: "2026-12-01T08:00", now: "2026-12-23T10:00" },
+    expect: { ok: false, errors: ["Send date is in the past."], queue: [] }
+  },
+  {
+    input: { cardId: "c4", toName: "", fromName: "Jo", email: "", sms: false, message: "", sendAt: "", now: "2026-12-23T10:00" },
+    expect: { ok: false, errors: ["Recipient name is required.", "Pick at least one delivery channel."], queue: [] }
+  }
+];
+
+(function () {
+  var selected = "c1";
+  var wrap = document.getElementById("cards");
+  function esc(s) { return String(s).replace(/[&<>"]/g, function (c) { return { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]; }); }
+  function drawCards() {
+    wrap.innerHTML = "";
+    Object.keys(window.CARD_CATALOG).forEach(function (id) {
+      var c = window.CARD_CATALOG[id];
+      var b = document.createElement("button");
+      b.type = "button";
+      b.className = "card" + (id === selected ? " sel" : "");
+      b.innerHTML = '<div class="art" style="background:' + c.art + '"></div><b>' + esc(c.title) + '</b><span>' + esc(c.occasion) + '</span>';
+      b.onclick = function () { selected = id; drawCards(); run(); };
+      wrap.appendChild(b);
+    });
+  }
+  function val(id) { return document.getElementById(id).value; }
+  function run() {
+    var out = window.sampleLogic({
+      cardId: selected, toName: val("toName"), fromName: val("fromName"), email: val("email"),
+      sms: document.getElementById("sms").checked, message: val("message"), sendAt: val("sendAt"), now: val("now")
+    });
+    var el = document.getElementById("out");
+    if (!out.ok) {
+      el.innerHTML = '<p class="err"><b>Not queued.</b></p><ul class="err">' + out.errors.map(function (e) { return "<li>" + esc(e) + "</li>"; }).join("") + "</ul>";
+      return;
+    }
+    var html = '<p><span class="badge">' + (out.status === "scheduled" ? "Scheduled for " + esc(out.sendAt.replace("T", " ")) : "Sending now") + "</span> &nbsp;" + esc(out.card) + "</p>";
+    out.queue.forEach(function (q) {
+      html += '<p class="meta"><b>' + (q.channel === "email" ? "Email" : "SMS") + "</b> to " + esc(q.to) + (q.subject ? " · Subject: " + esc(q.subject) : "") + "</p>";
+      html += '<div class="msg">' + esc(q.body) + "</div>";
+    });
+    html += '<p class="meta" style="margin-top:16px">Queue entry saved for the sender job:</p><pre>' + esc(JSON.stringify(out.queue.map(function (q) { return { channel: q.channel, to: q.to, sendAt: q.sendAt, status: "pending" }; }), null, 2)) + "</pre>";
+    el.innerHTML = html;
+  }
+  document.getElementById("run").onclick = run;
+  drawCards();
+  run();
+})();
+</script>
+<!-- factory-selftest --><script>/* factory-selftest: runs the sample's own checks in the browser. The checker reads #selftest. */
+(function () {
+  var errors = [];
+  window.addEventListener('error', function (e) { errors.push(String(e.message || e)); });
+  function eq(a, b) { return JSON.stringify(a) === JSON.stringify(b); }
+  window.addEventListener('load', async function () {
+    var box = document.createElement('div');
+    box.id = 'selftest';
+    var tests = window.SAMPLE_TESTS || [], fn = window.sampleLogic, pass = 0, notes = [];
+    if (typeof fn !== 'function' || !tests.length) {
+      box.dataset.result = 'fail';
+      box.textContent = 'Self-test: the page has no sampleLogic or SAMPLE_TESTS';
+    } else {
+      for (var i = 0; i < tests.length; i++) {
+        var t = tests[i];
+        try {
+          var got = await fn(t.input);
+          if (eq(got, t.expect)) pass++;
+          else notes.push('check ' + (i + 1) + ': expected ' + JSON.stringify(t.expect) + ', got ' + JSON.stringify(got));
+        } catch (e) { notes.push('check ' + (i + 1) + ' threw: ' + e.message); }
+      }
+      box.dataset.result = (pass === tests.length && !errors.length) ? 'pass' : 'fail';
+      box.textContent = 'Self-test: ' + pass + ' of ' + tests.length + ' checks passed on the sample data'
+        + (notes.length ? ' (' + notes.join('; ') + ')' : '') + (errors.length ? ' Page errors: ' + errors.join('; ') : '');
+    }
+    box.style.cssText = 'font:12px/1.4 system-ui,sans-serif;color:#667;max-width:760px;margin:32px auto 16px;padding:10px 14px;border-top:1px solid #e3e3ea';
+    document.body.appendChild(box);
+  });
+})();
+</script></body>
+</html>
