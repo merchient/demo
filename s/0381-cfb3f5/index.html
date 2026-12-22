@@ -1,0 +1,451 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>WhatsApp clinic assistant: reply, book and notify the team</title>
+<style>
+  :root { --accent: #128c7e; --ink: #1f2933; --muted: #5f6b76; --line: #e3e7ea; --bg: #f7f9f9; }
+  * { box-sizing: border-box; }
+  body { margin: 0; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Noto Sans", "Noto Sans Devanagari", Helvetica, Arial, sans-serif; color: var(--ink); background: var(--bg); line-height: 1.55; }
+  main { max-width: 760px; margin: 0 auto; padding: 32px 20px 48px; }
+  h1 { font-size: 1.6rem; line-height: 1.25; margin: 0 0 8px; }
+  .lede { color: var(--muted); margin: 0 0 28px; }
+  h2 { font-size: 1.05rem; margin: 0 0 12px; }
+  .card { background: #fff; border: 1px solid var(--line); border-radius: 12px; padding: 20px; margin-bottom: 20px; }
+  label { display: block; font-weight: 600; font-size: .9rem; margin: 14px 0 6px; }
+  textarea, input[type=text], input[type=date] { width: 100%; font: inherit; padding: 10px 12px; border: 1px solid #cfd6db; border-radius: 8px; background: #fff; }
+  textarea { min-height: 84px; resize: vertical; }
+  .row { display: flex; gap: 14px; flex-wrap: wrap; }
+  .row > div { flex: 1 1 200px; }
+  .check { display: flex; align-items: center; gap: 8px; font-weight: 400; margin-top: 16px; }
+  .chips { display: flex; flex-wrap: wrap; gap: 8px; }
+  .chip { font: inherit; font-size: .85rem; border: 1px solid var(--line); background: var(--bg); border-radius: 999px; padding: 6px 12px; cursor: pointer; }
+  .chip:hover { border-color: var(--accent); }
+  .run { margin-top: 18px; font: inherit; font-weight: 600; color: #fff; background: var(--accent); border: 0; border-radius: 8px; padding: 11px 22px; cursor: pointer; }
+  .run:hover { filter: brightness(1.08); }
+  .chat { background: #ece5dd; border-radius: 10px; padding: 14px; display: flex; flex-direction: column; gap: 10px; }
+  .bubble { max-width: 85%; padding: 9px 12px; border-radius: 10px; white-space: pre-wrap; word-wrap: break-word; box-shadow: 0 1px 1px rgba(0,0,0,.06); }
+  .in { background: #fff; align-self: flex-start; }
+  .out { background: #dcf8c6; align-self: flex-end; }
+  .none { color: var(--muted); font-style: italic; }
+  .tag { display: inline-block; font-size: .78rem; font-weight: 600; background: #e6f4f1; color: var(--accent); border-radius: 6px; padding: 2px 8px; margin-right: 6px; }
+  table { width: 100%; border-collapse: collapse; font-size: .92rem; }
+  td { padding: 7px 4px; border-bottom: 1px solid var(--line); vertical-align: top; }
+  td:first-child { color: var(--muted); width: 38%; }
+  .note { background: #fffbea; border: 1px solid #f3e3a3; border-radius: 8px; padding: 10px 12px; font-family: ui-monospace, Menlo, Consolas, monospace; font-size: .85rem; white-space: pre-wrap; word-wrap: break-word; }
+  ol { padding-left: 20px; margin: 0; }
+  ol li { margin-bottom: 8px; }
+  .tests { font-size: .85rem; color: var(--muted); }
+  footer { text-align: center; color: var(--muted); font-size: .85rem; margin-top: 28px; }
+</style>
+</head>
+<body>
+<main>
+  <h1>Patient messages your clinic on WhatsApp: the AI replies in their language, books the appointment and alerts your team</h1>
+  <p class="lede">A working sample on made-up data. The real build connects to the WhatsApp Business API, ChatGPT and your clinic's booking sheet or calendar.</p>
+
+  <section class="card">
+    <h2>1. Incoming WhatsApp message</h2>
+    <div class="chips" id="examples"></div>
+    <label for="msg">Patient message (English, Hindi or Marathi)</label>
+    <textarea id="msg"></textarea>
+    <div class="row">
+      <div>
+        <label for="pname">Patient name (from your records)</label>
+        <input type="text" id="pname">
+      </div>
+      <div>
+        <label for="today">Today's date</label>
+        <input type="date" id="today">
+      </div>
+    </div>
+    <label class="check"><input type="checkbox" id="optin"> Patient has agreed to receive offers and treatment updates</label>
+    <button class="run" id="run">Run</button>
+  </section>
+
+  <section class="card">
+    <h2>2. What the automation does</h2>
+    <p id="meta"></p>
+    <div class="chat" id="chat"></div>
+
+    <h2 style="margin-top:22px">Appointment record</h2>
+    <div id="appt"></div>
+
+    <h2 style="margin-top:22px">Team notification</h2>
+    <div id="team"></div>
+
+    <h2 style="margin-top:22px">Marketing consent</h2>
+    <div id="mkt"></div>
+  </section>
+
+  <section class="card">
+    <h2>How the real build works</h2>
+    <ol>
+      <li>A patient messages your clinic number. The WhatsApp Business API passes the message to the automation. It only replies to patients who wrote first.</li>
+      <li>ChatGPT detects English, Hindi or Marathi, works out what the patient wants and answers from your own treatment list, in the same language.</li>
+      <li>For bookings, changes and cancellations it collects the treatment, date and time, saves the record to your booking sheet or calendar, and sends your team a WhatsApp or email alert.</li>
+      <li>Confirmations, reminders and follow-ups go out from approved WhatsApp templates using the saved appointment.</li>
+      <li>Offers and treatment updates go only to patients marked as opted in. "STOP" removes them right away.</li>
+    </ol>
+    <p class="tests" id="tests"></p>
+  </section>
+
+  <footer>Sample by Merchient</footer>
+</main>
+
+<script>
+(function () {
+  var TREATMENTS = [
+    { en: 'Oxygen Facial', hi: 'ऑक्सीजन फेशियल', mr: 'ऑक्सिजन फेशियल', kw: ['facial', 'facials', 'फेशियल'],
+      info: { en: 'a 45-minute session that hydrates and brightens the skin.',
+              hi: '45 मिनट का सेशन जो त्वचा को नमी और चमक देता है।',
+              mr: '45 मिनिटांचे सेशन जे त्वचेला ओलावा आणि तजेला देते.' } },
+    { en: 'IV Hydration Drip', hi: 'IV हाइड्रेशन ड्रिप', mr: 'IV हायड्रेशन ड्रिप', kw: ['drip', 'iv', 'ड्रिप'],
+      info: { en: 'a 30-minute drip of fluids and vitamins, given by a nurse.',
+              hi: 'नर्स द्वारा दी जाने वाली 30 मिनट की फ्लूइड और विटामिन ड्रिप।',
+              mr: 'नर्सकडून दिली जाणारी 30 मिनिटांची फ्लुइड आणि व्हिटॅमिन ड्रिप.' } },
+    { en: 'Hair PRP', hi: 'हेयर PRP', mr: 'हेअर PRP', kw: ['hair', 'prp', 'बाल', 'केस'],
+      info: { en: 'a 60-minute scalp treatment, usually done as a course of sessions.',
+              hi: '60 मिनट का स्कैल्प ट्रीटमेंट, आमतौर पर कई सेशन में।',
+              mr: '60 मिनिटांची स्कॅल्प ट्रीटमेंट, सहसा काही सेशनमध्ये.' } },
+    { en: 'Physiotherapy', hi: 'फिजियोथेरेपी', mr: 'फिजिओथेरपी', kw: ['physio', 'physiotherapy', 'फिजियो', 'फिजिओ'],
+      info: { en: 'a 40-minute one-to-one session with our physiotherapist.',
+              hi: 'हमारे फिजियोथेरेपिस्ट के साथ 40 मिनट का व्यक्तिगत सेशन।',
+              mr: 'आमच्या फिजिओथेरपिस्टसोबत 40 मिनिटांचे वैयक्तिक सेशन.' } }
+  ];
+  var CONSULT = { en: 'Consultation', hi: 'परामर्श', mr: 'सल्लामसलत' };
+  var LANG = { en: 'English', hi: 'Hindi', mr: 'Marathi' };
+  var MON = ['jan', 'feb', 'mar', 'apr', 'may', 'jun', 'jul', 'aug', 'sep', 'oct', 'nov', 'dec'];
+  var MON_LABEL = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+
+  function has(text, list) {
+    for (var i = 0; i < list.length; i++) {
+      var k = list[i];
+      if (/^[a-z ]+$/.test(k)) {
+        if (new RegExp('(^|[^a-z])' + k + '($|[^a-z])').test(text)) return true;
+      } else if (text.indexOf(k) >= 0) return true;
+    }
+    return false;
+  }
+  function count(text, list) {
+    var n = 0;
+    for (var i = 0; i < list.length; i++) if (text.indexOf(list[i]) >= 0) n++;
+    return n;
+  }
+  function asciiDigits(s) {
+    return s.replace(/[०-९]/g, function (c) { return String(c.charCodeAt(0) - 0x0966); });
+  }
+  function pad(n) { return (n < 10 ? '0' : '') + n; }
+
+  function detectLang(text) {
+    if (!/[ऀ-ॿ]/.test(text)) return 'en';
+    var mr = count(text, ['आहे', 'मला', 'उद्या', 'हवी', 'हवे', 'पाहिजे', 'करायची', 'करायचे', 'आहेत', 'किती', 'काय', 'साठी', 'परवा', 'कळवा', 'आणि', 'माझी', 'माझे']);
+    var hi = count(text, ['है', 'मुझे', 'कल', 'चाहिए', 'क्या', 'करना', 'कितना', 'के लिए', 'परसों', 'मेरा', 'मेरी', 'और', 'हैं']);
+    return mr > hi ? 'mr' : 'hi';
+  }
+  function findTreatment(text) {
+    for (var i = 0; i < TREATMENTS.length; i++) if (has(text, TREATMENTS[i].kw)) return TREATMENTS[i];
+    return null;
+  }
+  function detectIntent(text) {
+    if (has(text, ['stop', 'unsubscribe', 'ऑफर बंद', 'मैसेज बंद', 'मेसेज बंद'])) return 'opt_out';
+    if (has(text, ['cancel', 'रद्द', 'कैंसल', 'कॅन्सल'])) return 'cancel';
+    if (has(text, ['reschedule', 'change', 'move', 'shift', 'बदल'])) return 'reschedule';
+    if (has(text, ['book', 'booking', 'appointment', 'slot', 'बुक', 'अपॉइंटमेंट', 'अपॉईंटमेंट'])) return 'book';
+    if (has(text, ['offer', 'offers', 'subscribe', 'ऑफर'])) return 'opt_in';
+    if (findTreatment(text) || text.indexOf('?') >= 0 ||
+        has(text, ['price', 'cost', 'what', 'how', 'timing', 'क्या', 'कैसे', 'काय', 'कसे', 'माहिती', 'जानकारी'])) return 'faq';
+    return 'other';
+  }
+  function findDate(text, today) {
+    var p = String(today).split('-');
+    var y = +p[0], m = +p[1], d = +p[2];
+    var add = null;
+    if (has(text, ['day after tomorrow', 'परसों', 'परवा'])) add = 2;
+    else if (has(text, ['tomorrow', 'कल', 'उद्या'])) add = 1;
+    else if (has(text, ['today', 'आज'])) add = 0;
+    var dt;
+    if (add !== null) {
+      dt = new Date(Date.UTC(y, m - 1, d + add));
+    } else {
+      var mm = text.match(/(\d{1,2})\s*(jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*/);
+      if (!mm) return null;
+      var mi = MON.indexOf(mm[2]);
+      dt = new Date(Date.UTC(y, mi, +mm[1]));
+      if (dt < new Date(Date.UTC(y, m - 1, d))) dt = new Date(Date.UTC(y + 1, mi, +mm[1]));
+    }
+    return { iso: dt.toISOString().slice(0, 10),
+             label: dt.getUTCDate() + ' ' + MON_LABEL[dt.getUTCMonth()] + ' ' + dt.getUTCFullYear() };
+  }
+  function findTime(text) {
+    var h, min;
+    var m = text.match(/(\d{1,2})(?::(\d{2}))?\s*(am|pm)(?![a-z])/);
+    if (m) {
+      h = +m[1]; min = m[2] ? +m[2] : 0;
+      if (m[3] === 'pm' && h < 12) h += 12;
+      if (m[3] === 'am' && h === 12) h = 0;
+    } else {
+      m = text.match(/(\d{1,2})(?::(\d{2}))?\s*(बजे|वाजता|वाजे)/);
+      if (!m) return null;
+      h = +m[1]; min = m[2] ? +m[2] : 0;
+      if (h < 8) h += 12;
+      if (h < 12 && has(text, ['शाम', 'संध्याकाळ'])) h += 12;
+    }
+    if (h > 23 || min > 59) return null;
+    return { t24: pad(h) + ':' + pad(min), label: (h % 12 || 12) + ':' + pad(min) + ' ' + (h < 12 ? 'AM' : 'PM') };
+  }
+  function missingText(lang, date, time) {
+    var w = {
+      en: ['date and time', 'date', 'time'],
+      hi: ['तारीख और समय', 'तारीख', 'समय'],
+      mr: ['तारीख आणि वेळ', 'तारीख', 'वेळ']
+    }[lang];
+    if (!date && !time) return w[0];
+    if (!date) return w[1];
+    return w[2];
+  }
+
+  window.sampleLogic = function (input) {
+    input = input || {};
+    var patient = input.patient || {};
+    var name = patient.name || 'there';
+    var optIn = !!patient.optIn;
+    var today = input.today || '2026-12-23';
+    var text = asciiDigits(String(input.message || '')).toLowerCase().trim();
+
+    if (!text) {
+      return { language: null, intent: 'empty', reply: null, appointment: null, teamNotification: null,
+               marketing: { optIn: optIn, changed: false } };
+    }
+
+    var lang = detectLang(text);
+    var intent = detectIntent(text);
+    var t = findTreatment(text);
+    var date = findDate(text, today);
+    var time = findTime(text);
+    var tn = t || CONSULT;
+    var tname = tn[lang];
+    var slot = date && time ? date.label + ', ' + time.label : null;
+    var reply, appointment = null, team = null, changed = false;
+
+    function record(status, treatment) {
+      return { patient: name, treatment: treatment, date: date ? date.iso : null,
+               time: time ? time.t24 : null, status: status, language: LANG[lang] };
+    }
+
+    if (intent === 'book') {
+      if (slot) {
+        reply = {
+          en: 'Thank you, ' + name + '. Your ' + tname + ' appointment request for ' + date.label + ' at ' + time.label + ' is noted. Our team will confirm it shortly.',
+          hi: 'धन्यवाद ' + name + '। ' + tname + ' के लिए ' + slot + ' का आपका अपॉइंटमेंट अनुरोध दर्ज हो गया है। हमारी टीम जल्द ही पुष्टि करेगी।',
+          mr: 'धन्यवाद ' + name + '. ' + tname + ' साठी ' + slot + ' ची तुमची अपॉइंटमेंट विनंती नोंदवली आहे. आमची टीम लवकरच पुष्टी करेल.'
+        }[lang];
+        appointment = record('requested', tn.en);
+        team = 'New booking request | ' + name + ' | ' + tn.en + ' | ' + date.label + ', ' + time.label + ' | ' + LANG[lang] + ' | Please confirm with the patient.';
+      } else {
+        var miss = missingText(lang, date, time);
+        reply = {
+          en: 'Thank you, ' + name + '. To book your ' + tname + ' session, please share your preferred ' + miss + '.',
+          hi: 'धन्यवाद ' + name + '। ' + tname + ' सेशन बुक करने के लिए कृपया ' + miss + ' बताएं।',
+          mr: 'धन्यवाद ' + name + '. ' + tname + ' सेशन बुक करण्यासाठी कृपया ' + miss + ' कळवा.'
+        }[lang];
+        appointment = record('needs_details', tn.en);
+      }
+    } else if (intent === 'reschedule') {
+      if (slot) {
+        reply = {
+          en: 'Sure, ' + name + '. We have asked the team to move your appointment to ' + date.label + ' at ' + time.label + '. You will get a confirmation here.',
+          hi: 'ठीक है ' + name + '। हमने टीम से आपका अपॉइंटमेंट ' + slot + ' पर बदलने को कहा है। पुष्टि यहीं मिलेगी।',
+          mr: 'ठीक आहे ' + name + '. तुमची अपॉइंटमेंट ' + slot + ' ला बदलण्यासाठी टीमला कळवले आहे. पुष्टी इथेच मिळेल.'
+        }[lang];
+        appointment = record('reschedule_requested', t ? t.en : null);
+        team = 'Reschedule request | ' + name + ' | new slot ' + date.label + ', ' + time.label + ' | ' + LANG[lang] + ' | Please confirm with the patient.';
+      } else {
+        var miss2 = missingText(lang, date, time);
+        reply = {
+          en: 'Sure, ' + name + '. To move your appointment, please share the new ' + miss2 + '.',
+          hi: 'ठीक है ' + name + '। अपॉइंटमेंट बदलने के लिए कृपया नई ' + miss2 + ' बताएं।',
+          mr: 'ठीक आहे ' + name + '. अपॉइंटमेंट बदलण्यासाठी कृपया नवीन ' + miss2 + ' कळवा.'
+        }[lang];
+        appointment = record('needs_details', t ? t.en : null);
+      }
+    } else if (intent === 'cancel') {
+      reply = {
+        en: 'Your cancellation request is noted, ' + name + '. Our team will confirm it here.',
+        hi: name + ', आपका अपॉइंटमेंट रद्द करने का अनुरोध दर्ज हो गया है। टीम यहीं पुष्टि करेगी।',
+        mr: name + ', तुमची अपॉइंटमेंट रद्द करण्याची विनंती नोंदवली आहे. टीम इथेच पुष्टी करेल.'
+      }[lang];
+      appointment = record('cancel_requested', t ? t.en : null);
+      team = 'Cancellation request | ' + name + ' | ' + LANG[lang] + ' | Please confirm with the patient.';
+    } else if (intent === 'opt_in') {
+      reply = {
+        en: 'Thanks, ' + name + '. You will now receive offers and treatment updates. Reply STOP anytime to stop.',
+        hi: 'धन्यवाद ' + name + '। अब आपको ऑफर और ट्रीटमेंट अपडेट मिलेंगे। बंद करने के लिए कभी भी STOP लिखें।',
+        mr: 'धन्यवाद ' + name + '. आता तुम्हाला ऑफर आणि ट्रीटमेंट अपडेट मिळतील. बंद करण्यासाठी कधीही STOP लिहा.'
+      }[lang];
+      changed = !optIn; optIn = true;
+    } else if (intent === 'opt_out') {
+      reply = {
+        en: 'Done, ' + name + '. You will not receive promotional messages any more. Appointment reminders will continue.',
+        hi: 'ठीक है ' + name + '। अब आपको प्रमोशनल मैसेज नहीं भेजे जाएंगे। अपॉइंटमेंट रिमाइंडर जारी रहेंगे।',
+        mr: 'ठीक आहे ' + name + '. आता तुम्हाला प्रमोशनल मेसेज पाठवले जाणार नाहीत. अपॉइंटमेंट रिमाइंडर सुरू राहतील.'
+      }[lang];
+      changed = optIn; optIn = false;
+    } else if (intent === 'faq') {
+      if (t) {
+        reply = {
+          en: t.en + ': ' + t.info.en + ' Would you like to book a session?',
+          hi: t.hi + ': ' + t.info.hi + ' क्या आप सेशन बुक करना चाहेंगे?',
+          mr: t.mr + ': ' + t.info.mr + ' तुम्हाला सेशन बुक करायचे आहे का?'
+        }[lang];
+      } else {
+        reply = {
+          en: 'We offer Oxygen Facial, IV Hydration Drip, Hair PRP and Physiotherapy. Which one would you like to know about?',
+          hi: 'हम ऑक्सीजन फेशियल, IV हाइड्रेशन ड्रिप, हेयर PRP और फिजियोथेरेपी देते हैं। आप किसके बारे में जानना चाहेंगे?',
+          mr: 'आमच्याकडे ऑक्सिजन फेशियल, IV हायड्रेशन ड्रिप, हेअर PRP आणि फिजिओथेरपी उपलब्ध आहेत. तुम्हाला कोणत्या उपचाराबद्दल माहिती हवी आहे?'
+        }[lang];
+      }
+    } else {
+      reply = {
+        en: 'Thanks for your message, ' + name + '. A team member will reply shortly.',
+        hi: 'संदेश के लिए धन्यवाद ' + name + '। हमारी टीम जल्द ही जवाब देगी।',
+        mr: 'संदेशासाठी धन्यवाद ' + name + '. आमची टीम लवकरच उत्तर देईल.'
+      }[lang];
+      team = 'Needs a human reply | ' + name + ' | ' + LANG[lang] + ' | "' + String(input.message).trim() + '"';
+    }
+
+    return { language: LANG[lang], intent: intent, reply: reply, appointment: appointment,
+             teamNotification: team, marketing: { optIn: optIn, changed: changed } };
+  };
+
+  window.SAMPLE_TESTS = [
+    { input: { message: 'Hi, I want to book an oxygen facial tomorrow at 5 pm', patient: { name: 'Asha', optIn: false }, today: '2026-12-23' },
+      expect: { language: 'English', intent: 'book',
+        reply: 'Thank you, Asha. Your Oxygen Facial appointment request for 24 Dec 2026 at 5:00 PM is noted. Our team will confirm it shortly.',
+        appointment: { patient: 'Asha', treatment: 'Oxygen Facial', date: '2026-12-24', time: '17:00', status: 'requested', language: 'English' },
+        teamNotification: 'New booking request | Asha | Oxygen Facial | 24 Dec 2026, 5:00 PM | English | Please confirm with the patient.',
+        marketing: { optIn: false, changed: false } } },
+    { input: { message: 'मला उद्या संध्याकाळी 6 वाजता केसांसाठी अपॉइंटमेंट हवी आहे', patient: { name: 'Rohan', optIn: true }, today: '2026-12-23' },
+      expect: { language: 'Marathi', intent: 'book',
+        reply: 'धन्यवाद Rohan. हेअर PRP साठी 24 Dec 2026, 6:00 PM ची तुमची अपॉइंटमेंट विनंती नोंदवली आहे. आमची टीम लवकरच पुष्टी करेल.',
+        appointment: { patient: 'Rohan', treatment: 'Hair PRP', date: '2026-12-24', time: '18:00', status: 'requested', language: 'Marathi' },
+        teamNotification: 'New booking request | Rohan | Hair PRP | 24 Dec 2026, 6:00 PM | Marathi | Please confirm with the patient.',
+        marketing: { optIn: true, changed: false } } },
+    { input: { message: 'IV ड्रिप क्या होती है?', patient: { name: 'Sunita', optIn: false }, today: '2026-12-23' },
+      expect: { language: 'Hindi', intent: 'faq',
+        reply: 'IV हाइड्रेशन ड्रिप: नर्स द्वारा दी जाने वाली 30 मिनट की फ्लूइड और विटामिन ड्रिप। क्या आप सेशन बुक करना चाहेंगे?',
+        appointment: null, teamNotification: null, marketing: { optIn: false, changed: false } } },
+    { input: { message: 'Please STOP sending offers', patient: { name: 'Asha', optIn: true }, today: '2026-12-23' },
+      expect: { language: 'English', intent: 'opt_out',
+        reply: 'Done, Asha. You will not receive promotional messages any more. Appointment reminders will continue.',
+        appointment: null, teamNotification: null, marketing: { optIn: false, changed: true } } },
+    { input: { message: 'Can I book physiotherapy on 28 dec?', patient: { name: 'Kabir', optIn: false }, today: '2026-12-23' },
+      expect: { language: 'English', intent: 'book',
+        reply: 'Thank you, Kabir. To book your Physiotherapy session, please share your preferred time.',
+        appointment: { patient: 'Kabir', treatment: 'Physiotherapy', date: '2026-12-28', time: null, status: 'needs_details', language: 'English' },
+        teamNotification: null, marketing: { optIn: false, changed: false } } },
+    { input: { message: '   ', patient: { name: 'Kabir', optIn: false }, today: '2026-12-23' },
+      expect: { language: null, intent: 'empty', reply: null, appointment: null, teamNotification: null,
+        marketing: { optIn: false, changed: false } } }
+  ];
+})();
+
+(function () {
+  var EXAMPLES = [
+    { label: 'English: book', message: 'Hi, I want to book an oxygen facial tomorrow at 5 pm', name: 'Asha', optIn: false },
+    { label: 'Marathi: book', message: 'मला उद्या संध्याकाळी 6 वाजता केसांसाठी अपॉइंटमेंट हवी आहे', name: 'Rohan', optIn: true },
+    { label: 'Hindi: question', message: 'IV ड्रिप क्या होती है?', name: 'Sunita', optIn: false },
+    { label: 'Hindi: reschedule', message: 'मुझे अपना अपॉइंटमेंट परसों 11 बजे बदलना है', name: 'Sunita', optIn: false },
+    { label: 'English: missing time', message: 'Can I book physiotherapy on 28 dec?', name: 'Kabir', optIn: false },
+    { label: 'Opt in', message: 'Yes, send me offers', name: 'Kabir', optIn: false },
+    { label: 'Opt out', message: 'Please STOP sending offers', name: 'Asha', optIn: true }
+  ];
+  var $ = function (id) { return document.getElementById(id); };
+
+  function load(ex) {
+    $('msg').value = ex.message; $('pname').value = ex.name; $('optin').checked = ex.optIn;
+    run();
+  }
+  function el(tag, cls, text) {
+    var e = document.createElement(tag);
+    if (cls) e.className = cls;
+    if (text != null) e.textContent = text;
+    return e;
+  }
+  function run() {
+    var input = { message: $('msg').value, patient: { name: $('pname').value.trim() || 'Patient', optIn: $('optin').checked }, today: $('today').value || '2026-12-23' };
+    var out = window.sampleLogic(input);
+
+    var meta = $('meta'); meta.innerHTML = '';
+    meta.appendChild(el('span', 'tag', 'Language: ' + (out.language || '—')));
+    meta.appendChild(el('span', 'tag', 'Intent: ' + out.intent));
+
+    var chat = $('chat'); chat.innerHTML = '';
+    if (input.message.trim()) chat.appendChild(el('div', 'bubble in', input.message.trim()));
+    chat.appendChild(out.reply ? el('div', 'bubble out', out.reply) : el('div', 'none', 'No reply sent (empty message).'));
+
+    var appt = $('appt'); appt.innerHTML = '';
+    if (out.appointment) {
+      var tb = el('table');
+      var a = out.appointment;
+      [['Patient', a.patient], ['Treatment', a.treatment || '—'], ['Date', a.date || 'not given yet'], ['Time', a.time || 'not given yet'], ['Status', a.status], ['Language', a.language]]
+        .forEach(function (r) { var tr = el('tr'); tr.appendChild(el('td', null, r[0])); tr.appendChild(el('td', null, r[1])); tb.appendChild(tr); });
+      appt.appendChild(tb);
+    } else appt.appendChild(el('p', 'none', 'No appointment change for this message.'));
+
+    var team = $('team'); team.innerHTML = '';
+    team.appendChild(out.teamNotification ? el('div', 'note', out.teamNotification) : el('p', 'none', 'Nothing for the team yet. The AI handles this on its own.'));
+
+    var m = out.marketing;
+    $('mkt').innerHTML = '';
+    $('mkt').appendChild(el('p', null, (m.optIn ? 'Opted in: this patient can receive offers and treatment updates.' : 'Not opted in: no promotional messages. Appointment reminders only.') + (m.changed ? ' (Changed by this message.)' : '')));
+  }
+
+  var chips = $('examples');
+  EXAMPLES.forEach(function (ex) {
+    var b = el('button', 'chip', ex.label); b.type = 'button';
+    b.addEventListener('click', function () { load(ex); });
+    chips.appendChild(b);
+  });
+  $('today').value = '2026-12-23';
+  $('run').addEventListener('click', run);
+
+  var pass = 0;
+  window.SAMPLE_TESTS.forEach(function (t) { if (JSON.stringify(window.sampleLogic(t.input)) === JSON.stringify(t.expect)) pass++; });
+  $('tests').textContent = 'Built-in checks: ' + pass + ' of ' + window.SAMPLE_TESTS.length + ' pass.';
+
+  load(EXAMPLES[0]);
+})();
+</script>
+<!-- factory-selftest --><script>/* factory-selftest: runs the sample's own checks in the browser. The checker reads #selftest. */
+(function () {
+  var errors = [];
+  window.addEventListener('error', function (e) { errors.push(String(e.message || e)); });
+  function eq(a, b) { return JSON.stringify(a) === JSON.stringify(b); }
+  window.addEventListener('load', async function () {
+    var box = document.createElement('div');
+    box.id = 'selftest';
+    var tests = window.SAMPLE_TESTS || [], fn = window.sampleLogic, pass = 0, notes = [];
+    if (typeof fn !== 'function' || !tests.length) {
+      box.dataset.result = 'fail';
+      box.textContent = 'Self-test: the page has no sampleLogic or SAMPLE_TESTS';
+    } else {
+      for (var i = 0; i < tests.length; i++) {
+        var t = tests[i];
+        try {
+          var got = await fn(t.input);
+          if (eq(got, t.expect)) pass++;
+          else notes.push('check ' + (i + 1) + ': expected ' + JSON.stringify(t.expect) + ', got ' + JSON.stringify(got));
+        } catch (e) { notes.push('check ' + (i + 1) + ' threw: ' + e.message); }
+      }
+      box.dataset.result = (pass === tests.length && !errors.length) ? 'pass' : 'fail';
+      box.textContent = 'Self-test: ' + pass + ' of ' + tests.length + ' checks passed on the sample data'
+        + (notes.length ? ' (' + notes.join('; ') + ')' : '') + (errors.length ? ' Page errors: ' + errors.join('; ') : '');
+    }
+    box.style.cssText = 'font:12px/1.4 system-ui,sans-serif;color:#667;max-width:760px;margin:32px auto 16px;padding:10px 14px;border-top:1px solid #e3e3ea';
+    document.body.appendChild(box);
+  });
+})();
+</script></body>
+</html>
