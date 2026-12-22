@@ -1,0 +1,236 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Batch dedupe, discard filter and CSV split</title>
+<style>
+  :root { --accent: #1f6f5c; --line: #dde3e1; --muted: #5d6b67; }
+  * { box-sizing: border-box; }
+  body { margin: 0; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif; color: #1d2422; background: #f7f9f8; line-height: 1.5; }
+  main { max-width: 760px; margin: 0 auto; padding: 32px 20px 48px; }
+  h1 { font-size: 1.6rem; margin: 0 0 6px; }
+  .lead { color: var(--muted); margin: 0 0 28px; }
+  h2 { font-size: 1.1rem; margin: 32px 0 12px; }
+  .card { background: #fff; border: 1px solid var(--line); border-radius: 10px; padding: 18px; margin-bottom: 16px; }
+  .grid { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 14px; }
+  @media (max-width: 640px) { .grid { grid-template-columns: 1fr; } }
+  label { display: block; font-weight: 600; font-size: .9rem; margin-bottom: 6px; }
+  input[type=text], input[type=number], textarea { width: 100%; font: inherit; font-size: .9rem; padding: 8px; border: 1px solid var(--line); border-radius: 6px; }
+  textarea { height: 190px; font-family: ui-monospace, Menlo, Consolas, monospace; resize: vertical; }
+  .name { margin-bottom: 6px; }
+  .opts { display: flex; flex-wrap: wrap; gap: 20px; align-items: center; margin-top: 14px; }
+  .opts label { display: inline; font-weight: 500; }
+  .opts input[type=number] { width: 90px; display: inline-block; }
+  button { background: var(--accent); color: #fff; border: 0; border-radius: 6px; padding: 10px 22px; font: inherit; font-weight: 600; cursor: pointer; }
+  button:hover { filter: brightness(1.1); }
+  .stats { display: flex; flex-wrap: wrap; gap: 10px; }
+  .stat { background: #eef5f3; border-radius: 8px; padding: 8px 12px; font-size: .85rem; }
+  .stat b { display: block; font-size: 1.2rem; color: var(--accent); }
+  .files { display: grid; grid-template-columns: repeat(auto-fill, minmax(160px, 1fr)); gap: 12px; }
+  .file { border: 1px solid var(--line); border-radius: 8px; padding: 10px; background: #fff; }
+  .file h3 { font-size: .9rem; margin: 0 0 6px; color: var(--accent); }
+  .file pre { margin: 0; font-size: .85rem; font-family: ui-monospace, Menlo, Consolas, monospace; }
+  table { width: 100%; border-collapse: collapse; font-size: .88rem; }
+  th, td { text-align: left; padding: 6px 8px; border-bottom: 1px solid var(--line); }
+  th { color: var(--muted); font-weight: 600; }
+  .note { color: var(--muted); font-size: .85rem; }
+  ol li { margin-bottom: 6px; }
+  footer { margin-top: 40px; color: var(--muted); font-size: .85rem; text-align: center; }
+</style>
+</head>
+<body>
+<main>
+  <h1>Batch dedupe numbers, drop discard values and split into CSV files</h1>
+  <p class="lead">A working sample on made-up data. The real build connects to your Excel and CSV files through a standalone Windows EXE.</p>
+
+  <div class="card">
+    <div class="grid">
+      <div>
+        <label for="n1">Input file 1 (Column A)</label>
+        <input class="name" type="text" id="n1">
+        <textarea id="f1" spellcheck="false"></textarea>
+      </div>
+      <div>
+        <label for="n2">Input file 2 (Column A)</label>
+        <input class="name" type="text" id="n2">
+        <textarea id="f2" spellcheck="false"></textarea>
+      </div>
+      <div>
+        <label for="d">Discard file (Column A)</label>
+        <input class="name" type="text" id="dn" value="discard.xlsx" disabled>
+        <textarea id="d" spellcheck="false"></textarea>
+      </div>
+    </div>
+    <div class="opts">
+      <span><input type="checkbox" id="hdr" checked> <label for="hdr">First row is a header (skip it)</label></span>
+      <span><label for="max">Max rows per output file</label> <input type="number" id="max" min="0" value="3"></span>
+      <button id="run">Run</button>
+    </div>
+    <p class="note">One entry per line. Values are compared exactly as written, so "00123" and "123" stay separate.</p>
+  </div>
+
+  <h2>Result</h2>
+  <div class="card">
+    <div class="stats" id="stats"></div>
+  </div>
+  <div class="card">
+    <strong>Output CSV files</strong>
+    <p class="note">Each value is shown in quotes so leading zeros are visible.</p>
+    <div class="files" id="files"></div>
+  </div>
+  <div class="card">
+    <strong>Skipped entries report</strong>
+    <div id="skipped"></div>
+  </div>
+
+  <h2>How the real build works</h2>
+  <ol>
+    <li>You pick any number of Excel (.xlsx/.xls) and CSV files plus one Discard Excel file in the Windows EXE.</li>
+    <li>It streams Column A from each file row by row, so lakhs or millions of rows stay fast and light on memory.</li>
+    <li>Each value is kept as text, checked (blank, letters, other invalid), matched against the discard set and deduplicated across all files.</li>
+    <li>The unique values are written to output_1.csv, output_2.csv and so on, up to your max rows per file.</li>
+    <li>A skipped-entries report CSV lists file, row and reason, and the full source code ships with run instructions.</li>
+  </ol>
+
+  <footer>Sample by Merchient</footer>
+</main>
+
+<script>
+window.sampleLogic = function (input) {
+  var files = (input && input.files) || [];
+  var skipHeader = !!(input && input.skipHeader);
+  var maxRows = Number(input && input.maxRows);
+  var discard = {};
+  ((input && input.discard) || []).forEach(function (v) {
+    var t = String(v == null ? "" : v).trim();
+    if (t !== "") discard[t] = true;
+  });
+  var seen = {};
+  var unique = [];
+  var skipped = [];
+  var counts = { read: 0, valid: 0, duplicates: 0, discarded: 0, written: 0, skipped: 0 };
+
+  files.forEach(function (f) {
+    var rows = f.rows || [];
+    for (var i = skipHeader ? 1 : 0; i < rows.length; i++) {
+      counts.read++;
+      var v = String(rows[i] == null ? "" : rows[i]).trim();
+      var reason = null;
+      if (v === "") reason = "blank";
+      else if (/[A-Za-z]/.test(v)) reason = "contains letters";
+      else if (!/^\d+$/.test(v)) reason = "not a number";
+      if (reason) {
+        skipped.push({ file: f.name, line: i + 1, value: v, reason: reason });
+        counts.skipped++;
+        continue;
+      }
+      counts.valid++;
+      if (discard[v]) { counts.discarded++; continue; }
+      if (seen[v]) { counts.duplicates++; continue; }
+      seen[v] = true;
+      unique.push(v);
+    }
+  });
+
+  var size = (isFinite(maxRows) && maxRows >= 1) ? Math.floor(maxRows) : unique.length;
+  var out = [];
+  for (var s = 0; s < unique.length; s += size) {
+    out.push({ name: "output_" + (out.length + 1) + ".csv", rows: unique.slice(s, s + size) });
+  }
+  counts.written = unique.length;
+  return { files: out, skipped: skipped, counts: counts };
+};
+
+window.SAMPLE_TESTS = [
+  {
+    input: { files: [{ name: "a.csv", rows: ["Number", "00123", "123", "4507", "123"] }], discard: ["4507"], skipHeader: true, maxRows: 2 },
+    expect: { files: [{ name: "output_1.csv", rows: ["00123", "123"] }], skipped: [], counts: { read: 4, valid: 4, duplicates: 1, discarded: 1, written: 2, skipped: 0 } }
+  },
+  {
+    input: { files: [{ name: "x.csv", rows: ["11", "22", "ab3", ""] }, { name: "y.csv", rows: ["22", "33", "44"] }], discard: [], skipHeader: false, maxRows: 2 },
+    expect: { files: [{ name: "output_1.csv", rows: ["11", "22"] }, { name: "output_2.csv", rows: ["33", "44"] }], skipped: [{ file: "x.csv", line: 3, value: "ab3", reason: "contains letters" }, { file: "x.csv", line: 4, value: "", reason: "blank" }], counts: { read: 7, valid: 5, duplicates: 1, discarded: 0, written: 4, skipped: 2 } }
+  },
+  {
+    input: { files: [{ name: "z.csv", rows: ["Number", "12.5", "-7", " 0099 "] }], discard: ["99"], skipHeader: true, maxRows: 0 },
+    expect: { files: [{ name: "output_1.csv", rows: ["0099"] }], skipped: [{ file: "z.csv", line: 2, value: "12.5", reason: "not a number" }, { file: "z.csv", line: 3, value: "-7", reason: "not a number" }], counts: { read: 3, valid: 1, duplicates: 0, discarded: 0, written: 1, skipped: 2 } }
+  },
+  {
+    input: { files: [{ name: "q.csv", rows: ["5", "5"] }], discard: ["5"], skipHeader: false, maxRows: 10 },
+    expect: { files: [], skipped: [], counts: { read: 2, valid: 2, duplicates: 0, discarded: 2, written: 0, skipped: 0 } }
+  }
+];
+
+(function () {
+  var sample1 = ["Number", "00123", "123", "9001", "45a7", "", "123", "7788"];
+  var sample2 = ["Number", "9001", "00123", "5566", "n/a", "3344", "12.5", "8800"];
+  var sampleD = ["7788", "5566"];
+  function $(id) { return document.getElementById(id); }
+  function esc(s) { return String(s).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;"); }
+  function lines(t) { var a = t.split(/\r?\n/); if (a.length && a[a.length - 1] === "") a.pop(); return a; }
+
+  $("n1").value = "batch_jan.csv";
+  $("n2").value = "batch_feb.xlsx";
+  $("f1").value = sample1.join("\n");
+  $("f2").value = sample2.join("\n");
+  $("d").value = sampleD.join("\n");
+
+  function run() {
+    var res = window.sampleLogic({
+      files: [{ name: $("n1").value || "file1", rows: lines($("f1").value) },
+              { name: $("n2").value || "file2", rows: lines($("f2").value) }],
+      discard: lines($("d").value),
+      skipHeader: $("hdr").checked,
+      maxRows: Number($("max").value)
+    });
+    var c = res.counts;
+    var labels = [["Rows read", c.read], ["Valid", c.valid], ["Duplicates removed", c.duplicates],
+                  ["Discarded", c.discarded], ["Written", c.written], ["Skipped (invalid)", c.skipped]];
+    $("stats").innerHTML = labels.map(function (l) { return '<div class="stat"><b>' + l[1] + '</b>' + l[0] + '</div>'; }).join("");
+
+    $("files").innerHTML = res.files.length ? res.files.map(function (f) {
+      return '<div class="file"><h3>' + esc(f.name) + ' (' + f.rows.length + ' rows)</h3><pre>' +
+        f.rows.map(function (r) { return '"' + esc(r) + '"'; }).join("\n") + '</pre></div>';
+    }).join("") : '<p class="note">No values left to write.</p>';
+
+    $("skipped").innerHTML = res.skipped.length ?
+      '<table><tr><th>File</th><th>Row</th><th>Value</th><th>Reason</th></tr>' +
+      res.skipped.map(function (s) {
+        return '<tr><td>' + esc(s.file) + '</td><td>row ' + s.line + '</td><td>' + (s.value === "" ? "(empty)" : '"' + esc(s.value) + '"') + '</td><td>' + s.reason + '</td></tr>';
+      }).join("") + '</table>' : '<p class="note">No skipped entries.</p>';
+  }
+  $("run").addEventListener("click", run);
+  run();
+})();
+</script>
+<!-- factory-selftest --><script>/* factory-selftest: runs the sample's own checks in the browser. The checker reads #selftest. */
+(function () {
+  var errors = [];
+  window.addEventListener('error', function (e) { errors.push(String(e.message || e)); });
+  function eq(a, b) { return JSON.stringify(a) === JSON.stringify(b); }
+  window.addEventListener('load', async function () {
+    var box = document.createElement('div');
+    box.id = 'selftest';
+    var tests = window.SAMPLE_TESTS || [], fn = window.sampleLogic, pass = 0, notes = [];
+    if (typeof fn !== 'function' || !tests.length) {
+      box.dataset.result = 'fail';
+      box.textContent = 'Self-test: the page has no sampleLogic or SAMPLE_TESTS';
+    } else {
+      for (var i = 0; i < tests.length; i++) {
+        var t = tests[i];
+        try {
+          var got = await fn(t.input);
+          if (eq(got, t.expect)) pass++;
+          else notes.push('check ' + (i + 1) + ': expected ' + JSON.stringify(t.expect) + ', got ' + JSON.stringify(got));
+        } catch (e) { notes.push('check ' + (i + 1) + ' threw: ' + e.message); }
+      }
+      box.dataset.result = (pass === tests.length && !errors.length) ? 'pass' : 'fail';
+      box.textContent = 'Self-test: ' + pass + ' of ' + tests.length + ' checks passed on the sample data'
+        + (notes.length ? ' (' + notes.join('; ') + ')' : '') + (errors.length ? ' Page errors: ' + errors.join('; ') : '');
+    }
+    box.style.cssText = 'font:12px/1.4 system-ui,sans-serif;color:#667;max-width:760px;margin:32px auto 16px;padding:10px 14px;border-top:1px solid #e3e3ea';
+    document.body.appendChild(box);
+  });
+})();
+</script></body>
+</html>
