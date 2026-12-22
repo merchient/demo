@@ -1,0 +1,313 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>AI receptionist: caller intake, emergency routing and owner summary</title>
+<style>
+  :root { --accent: #0f766e; --ink: #1f2933; --muted: #616e7c; --line: #e4e7eb; --bg: #f7f9fa; }
+  * { box-sizing: border-box; }
+  body { margin: 0; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif; color: var(--ink); background: var(--bg); line-height: 1.55; }
+  main { max-width: 760px; margin: 0 auto; padding: 40px 20px 24px; }
+  h1 { font-size: 1.7rem; line-height: 1.25; margin: 0 0 8px; }
+  .sub { color: var(--muted); margin: 0 0 28px; }
+  .card { background: #fff; border: 1px solid var(--line); border-radius: 12px; padding: 22px; margin-bottom: 22px; }
+  h2 { font-size: 1.05rem; margin: 0 0 14px; }
+  label { display: block; font-size: .9rem; font-weight: 600; margin: 14px 0 6px; }
+  label:first-of-type { margin-top: 0; }
+  input[type=text], textarea, select { width: 100%; padding: 10px 12px; font: inherit; border: 1px solid #cbd2d9; border-radius: 8px; background: #fff; }
+  textarea { min-height: 70px; resize: vertical; }
+  .row { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; }
+  .check { display: flex; align-items: center; gap: 8px; font-weight: 400; margin-top: 16px; }
+  button { margin-top: 18px; background: var(--accent); color: #fff; border: 0; border-radius: 8px; padding: 11px 22px; font: inherit; font-weight: 600; cursor: pointer; }
+  button:hover { filter: brightness(1.08); }
+  .presets { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 16px; }
+  .presets button { margin: 0; background: #fff; color: var(--accent); border: 1px solid var(--accent); padding: 6px 12px; font-size: .85rem; }
+  .out-block { margin-bottom: 18px; }
+  .out-block:last-child { margin-bottom: 0; }
+  .tag { font-size: .75rem; text-transform: uppercase; letter-spacing: .05em; color: var(--muted); font-weight: 700; margin-bottom: 6px; }
+  .bubble { background: #ecfdf5; border-left: 4px solid var(--accent); padding: 12px 14px; border-radius: 6px; }
+  .route { display: inline-block; padding: 6px 12px; border-radius: 999px; font-weight: 700; font-size: .9rem; }
+  .r-live_transfer { background: #fee2e2; color: #991b1b; }
+  .r-fallback { background: #fef3c7; color: #92400e; }
+  .r-book_same_day, .r-book_next_available { background: #e0f2fe; color: #075985; }
+  .r-collect_details { background: #f3f4f6; color: #374151; }
+  .sms { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: .88rem; background: #f3f4f6; padding: 12px 14px; border-radius: 6px; white-space: pre-wrap; word-break: break-word; }
+  .note { color: var(--muted); font-size: .88rem; margin-top: 6px; }
+  ol { padding-left: 20px; margin: 0; }
+  ol li { margin-bottom: 8px; }
+  footer { text-align: center; color: var(--muted); font-size: .85rem; padding: 10px 0 30px; }
+  @media (max-width: 560px) { .row { grid-template-columns: 1fr; } h1 { font-size: 1.4rem; } }
+</style>
+</head>
+<body>
+<main>
+  <h1>AI receptionist for home services: take the caller's details, route emergencies, text the owner</h1>
+  <p class="sub">A working sample on made-up data. The real build connects to n8n, Retell or Vapi, Twilio, Google Sheets and Jobber, Housecall Pro or ServiceTitan.</p>
+
+  <section class="card">
+    <h2>The call</h2>
+    <div class="presets">
+      <button type="button" data-preset="0">Burst pipe, on-call answers</button>
+      <button type="button" data-preset="1">Gas smell, nobody picks up</button>
+      <button type="button" data-preset="2">Routine, asks for a price</button>
+      <button type="button" data-preset="3">Spanish caller</button>
+      <button type="button" data-preset="4">Details missing</button>
+    </div>
+    <label for="biz">Client business</label>
+    <input type="text" id="biz" value="Northwind Heating &amp; Plumbing">
+    <div class="row">
+      <div>
+        <label for="name">Caller name</label>
+        <input type="text" id="name">
+      </div>
+      <div>
+        <label for="address">Service address</label>
+        <input type="text" id="address">
+      </div>
+    </div>
+    <label for="problem">Problem, in the caller's words</label>
+    <textarea id="problem"></textarea>
+    <div class="row">
+      <div>
+        <label for="urgency">Urgency the caller gave</label>
+        <select id="urgency">
+          <option value="routine">Routine</option>
+          <option value="urgent">Urgent (today)</option>
+          <option value="emergency">Emergency</option>
+        </select>
+      </div>
+      <div>
+        <label for="language">Call language</label>
+        <select id="language">
+          <option value="en">English</option>
+          <option value="es">Spanish</option>
+        </select>
+      </div>
+    </div>
+    <label class="check"><input type="checkbox" id="oncall"> On-call technician picks up the transfer</label>
+    <button type="button" id="run">Run</button>
+  </section>
+
+  <section class="card" id="output" aria-live="polite">
+    <h2>What the automation does</h2>
+    <div class="out-block">
+      <div class="tag">Routing decision</div>
+      <span id="o-route" class="route"></span>
+      <div class="note" id="o-why"></div>
+    </div>
+    <div class="out-block">
+      <div class="tag">AI receptionist says</div>
+      <div class="bubble" id="o-reply"></div>
+    </div>
+    <div class="out-block">
+      <div class="tag">Summary texted and emailed to the owner</div>
+      <div class="sms" id="o-owner"></div>
+    </div>
+  </section>
+
+  <section class="card">
+    <h2>How the real build works</h2>
+    <ol>
+      <li>The Retell or Vapi voice agent answers on the client's Twilio number 24/7 in English or Spanish, collects name, address, problem and urgency, and answers only from the client's own info, never inventing prices.</li>
+      <li>The agent sends the collected fields to an n8n webhook, which runs this same routing rule: emergency words or an "emergency" answer trigger a live transfer to the on-call phone.</li>
+      <li>If the on-call person doesn't pick up, n8n texts them the job through Twilio and the agent promises a call-back; otherwise the job is booked into Jobber, Housecall Pro or ServiceTitan.</li>
+      <li>n8n texts and emails the owner summary, logs the call to their software or a Google Sheet, and posts it to the agency webhook.</li>
+    </ol>
+  </section>
+</main>
+<footer>Sample by Merchient</footer>
+
+<script>
+window.sampleLogic = function (input) {
+  input = input || {};
+  var name = String(input.name || "").trim();
+  var address = String(input.address || "").trim();
+  var problem = String(input.problem || "").trim();
+  var urgency = String(input.urgency || "routine").toLowerCase();
+  var lang = input.language === "es" ? "es" : "en";
+  var biz = String(input.business || "Northwind Heating & Plumbing").trim();
+  var p = problem.toLowerCase();
+
+  var KEYWORDS = ["gas", "flood", "burst", "sewage", "sparking", "smoke", "carbon monoxide", "no heat"];
+  var trigger = null;
+  for (var i = 0; i < KEYWORDS.length; i++) {
+    if (p.indexOf(KEYWORDS[i]) !== -1) { trigger = KEYWORDS[i]; break; }
+  }
+
+  var missing = [];
+  if (!name) missing.push("name");
+  if (!address) missing.push("address");
+  if (!problem) missing.push("problem");
+
+  var emergency = urgency === "emergency" || trigger !== null;
+  var route;
+  if (missing.length) route = "collect_details";
+  else if (emergency) route = input.onCallAnswered ? "live_transfer" : "fallback";
+  else route = urgency === "urgent" ? "book_same_day" : "book_next_available";
+
+  var priceAsked = /price|cost|how much|cuánto|cuanto|precio/.test(p);
+  var first = name.split(/\s+/)[0];
+
+  function joinList(items, andWord) {
+    if (items.length <= 1) return items.join("");
+    return items.slice(0, -1).join(", ") + " " + andWord + " " + items[items.length - 1];
+  }
+
+  var T = {
+    en: {
+      fields: { name: "name", address: "service address", problem: "what's going on" },
+      collect: function (list) { return "Thanks for calling " + biz + ". Before I can help, can I get your " + list + "?"; },
+      and: "and",
+      live_transfer: "Thanks " + first + ". That sounds like an emergency, so I'm connecting you to our on-call technician right now. Please stay on the line.",
+      fallback: "Thanks " + first + ". Our on-call technician didn't pick up, so I've sent them your details as urgent. They will call you back within 10 minutes. If you smell gas or see fire, leave the house and call emergency services.",
+      book_same_day: "Thanks " + first + ". I can get a technician out to " + address + " today. I'm sending you a text with the available time windows to confirm.",
+      book_next_available: "Thanks " + first + ". I'll book a visit to " + address + " for the next available slot and text you the time to confirm.",
+      price: " I can't quote prices on the phone; the technician confirms the price on site before any work."
+    },
+    es: {
+      fields: { name: "su nombre", address: "la dirección del servicio", problem: "qué está pasando" },
+      collect: function (list) { return "Gracias por llamar a " + biz + ". Antes de ayudarle, ¿me puede dar " + list + "?"; },
+      and: "y",
+      live_transfer: "Gracias " + first + ". Esto parece una emergencia, así que le estoy conectando con nuestro técnico de guardia ahora mismo. Por favor no cuelgue.",
+      fallback: "Gracias " + first + ". Nuestro técnico de guardia no contestó, así que le envié sus datos como urgentes. Le devolverá la llamada en menos de 10 minutos. Si huele a gas o ve fuego, salga de la casa y llame a los servicios de emergencia.",
+      book_same_day: "Gracias " + first + ". Puedo enviar un técnico a " + address + " hoy. Le mando un mensaje de texto con los horarios disponibles para confirmar.",
+      book_next_available: "Gracias " + first + ". Voy a reservar una visita a " + address + " en el próximo horario disponible y le enviaré la hora por texto para confirmar.",
+      price: " No puedo dar precios por teléfono; el técnico confirma el precio en el lugar antes de hacer cualquier trabajo."
+    }
+  }[lang];
+
+  var reply;
+  if (route === "collect_details") {
+    reply = T.collect(joinList(missing.map(function (m) { return T.fields[m]; }), T.and));
+  } else {
+    reply = T[route];
+    if (priceAsked) reply += T.price;
+  }
+
+  var ROUTE_LABEL = {
+    live_transfer: "Transferred live to on-call",
+    fallback: "On-call missed. Callback promised in 10 min",
+    book_same_day: "Booking same day",
+    book_next_available: "Booking next available"
+  };
+
+  var ownerText;
+  if (route === "collect_details") {
+    ownerText = "[" + biz + "] Incomplete call: missing " + missing.join(", ") + ". AI is still collecting details.";
+  } else {
+    ownerText = "[" + biz + "] " + (emergency ? "EMERGENCY" : urgency.toUpperCase()) + " | " + name + " | " + address + " | " + problem + " | " + ROUTE_LABEL[route];
+    if (lang === "es") ownerText += " | Spanish call";
+  }
+
+  return { emergency: emergency, trigger: trigger, route: route, missing: missing, reply: reply, ownerText: ownerText };
+};
+
+window.SAMPLE_TESTS = [
+  {
+    input: { name: "Dana Reyes", address: "14 Elm St", problem: "Water pipe burst in basement", urgency: "urgent", language: "en", onCallAnswered: true },
+    expect: { emergency: true, trigger: "burst", route: "live_transfer", missing: [],
+      reply: "Thanks Dana. That sounds like an emergency, so I'm connecting you to our on-call technician right now. Please stay on the line.",
+      ownerText: "[Northwind Heating & Plumbing] EMERGENCY | Dana Reyes | 14 Elm St | Water pipe burst in basement | Transferred live to on-call" }
+  },
+  {
+    input: { name: "Sam Ortiz", address: "9 Birch Ave", problem: "Smell of gas near the furnace", urgency: "emergency", language: "en", onCallAnswered: false },
+    expect: { emergency: true, trigger: "gas", route: "fallback", missing: [],
+      reply: "Thanks Sam. Our on-call technician didn't pick up, so I've sent them your details as urgent. They will call you back within 10 minutes. If you smell gas or see fire, leave the house and call emergency services.",
+      ownerText: "[Northwind Heating & Plumbing] EMERGENCY | Sam Ortiz | 9 Birch Ave | Smell of gas near the furnace | On-call missed. Callback promised in 10 min" }
+  },
+  {
+    input: { name: "Lee Park", address: "22 Oak Rd", problem: "AC tune-up, how much does it cost?", urgency: "routine", language: "en", onCallAnswered: false },
+    expect: { emergency: false, trigger: null, route: "book_next_available", missing: [],
+      reply: "Thanks Lee. I'll book a visit to 22 Oak Rd for the next available slot and text you the time to confirm. I can't quote prices on the phone; the technician confirms the price on site before any work.",
+      ownerText: "[Northwind Heating & Plumbing] ROUTINE | Lee Park | 22 Oak Rd | AC tune-up, how much does it cost? | Booking next available" }
+  },
+  {
+    input: { name: "Ana Cruz", address: "5 Pine Ct", problem: "Water heater leaking", urgency: "urgent", language: "es", onCallAnswered: false },
+    expect: { emergency: false, trigger: null, route: "book_same_day", missing: [],
+      reply: "Gracias Ana. Puedo enviar un técnico a 5 Pine Ct hoy. Le mando un mensaje de texto con los horarios disponibles para confirmar.",
+      ownerText: "[Northwind Heating & Plumbing] URGENT | Ana Cruz | 5 Pine Ct | Water heater leaking | Booking same day | Spanish call" }
+  },
+  {
+    input: { name: "", address: "", problem: "No heat upstairs", urgency: "routine", language: "en", onCallAnswered: true },
+    expect: { emergency: true, trigger: "no heat", route: "collect_details", missing: ["name", "address"],
+      reply: "Thanks for calling Northwind Heating & Plumbing. Before I can help, can I get your name and service address?",
+      ownerText: "[Northwind Heating & Plumbing] Incomplete call: missing name, address. AI is still collecting details." }
+  }
+];
+
+(function () {
+  function $(id) { return document.getElementById(id); }
+  var WHY = {
+    live_transfer: "Emergency detected and the on-call technician answered, so the call is transferred live.",
+    fallback: "Emergency detected but nobody picked up, so the fallback runs: urgent text to on-call and a promised call-back.",
+    book_same_day: "Not an emergency, caller needs it today: offer same-day slots from the booking software.",
+    book_next_available: "Routine job: book the next open slot in the booking software.",
+    collect_details: "Required details are missing, so the agent keeps asking before routing."
+  };
+  var LABEL = {
+    live_transfer: "Live transfer to on-call",
+    fallback: "Fallback: on-call didn't answer",
+    book_same_day: "Book same day",
+    book_next_available: "Book next available",
+    collect_details: "Collect missing details"
+  };
+  function fill(inp) {
+    $("name").value = inp.name; $("address").value = inp.address; $("problem").value = inp.problem;
+    $("urgency").value = inp.urgency; $("language").value = inp.language; $("oncall").checked = !!inp.onCallAnswered;
+  }
+  function run() {
+    var out = window.sampleLogic({
+      business: $("biz").value, name: $("name").value, address: $("address").value, problem: $("problem").value,
+      urgency: $("urgency").value, language: $("language").value, onCallAnswered: $("oncall").checked
+    });
+    var r = $("o-route");
+    r.className = "route r-" + out.route;
+    r.textContent = LABEL[out.route];
+    $("o-why").textContent = WHY[out.route] + (out.trigger ? ' Emergency keyword heard: "' + out.trigger + '".' : "");
+    $("o-reply").textContent = out.reply;
+    $("o-owner").textContent = out.ownerText;
+  }
+  var btns = document.querySelectorAll("[data-preset]");
+  for (var i = 0; i < btns.length; i++) {
+    btns[i].addEventListener("click", function () {
+      fill(window.SAMPLE_TESTS[Number(this.getAttribute("data-preset"))].input);
+      run();
+    });
+  }
+  $("run").addEventListener("click", run);
+  fill(window.SAMPLE_TESTS[0].input);
+  run();
+})();
+</script>
+<!-- factory-selftest --><script>/* factory-selftest: runs the sample's own checks in the browser. The checker reads #selftest. */
+(function () {
+  var errors = [];
+  window.addEventListener('error', function (e) { errors.push(String(e.message || e)); });
+  function eq(a, b) { return JSON.stringify(a) === JSON.stringify(b); }
+  window.addEventListener('load', async function () {
+    var box = document.createElement('div');
+    box.id = 'selftest';
+    var tests = window.SAMPLE_TESTS || [], fn = window.sampleLogic, pass = 0, notes = [];
+    if (typeof fn !== 'function' || !tests.length) {
+      box.dataset.result = 'fail';
+      box.textContent = 'Self-test: the page has no sampleLogic or SAMPLE_TESTS';
+    } else {
+      for (var i = 0; i < tests.length; i++) {
+        var t = tests[i];
+        try {
+          var got = await fn(t.input);
+          if (eq(got, t.expect)) pass++;
+          else notes.push('check ' + (i + 1) + ': expected ' + JSON.stringify(t.expect) + ', got ' + JSON.stringify(got));
+        } catch (e) { notes.push('check ' + (i + 1) + ' threw: ' + e.message); }
+      }
+      box.dataset.result = (pass === tests.length && !errors.length) ? 'pass' : 'fail';
+      box.textContent = 'Self-test: ' + pass + ' of ' + tests.length + ' checks passed on the sample data'
+        + (notes.length ? ' (' + notes.join('; ') + ')' : '') + (errors.length ? ' Page errors: ' + errors.join('; ') : '');
+    }
+    box.style.cssText = 'font:12px/1.4 system-ui,sans-serif;color:#667;max-width:760px;margin:32px auto 16px;padding:10px 14px;border-top:1px solid #e3e3ea';
+    document.body.appendChild(box);
+  });
+})();
+</script></body>
+</html>
