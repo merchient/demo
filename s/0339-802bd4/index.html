@@ -1,0 +1,215 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Customer question assistant that answers from your Q&amp;A list</title>
+<style>
+  :root { --accent: #2f6f8f; --bg: #f7f8fa; --line: #dde2e8; --text: #1f2933; --muted: #5f6b7a; }
+  * { box-sizing: border-box; }
+  body { margin: 0; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif; background: var(--bg); color: var(--text); line-height: 1.5; }
+  main { max-width: 760px; margin: 0 auto; padding: 32px 20px 48px; }
+  h1 { font-size: 1.6rem; margin: 0 0 6px; }
+  .sub { color: var(--muted); margin: 0 0 28px; }
+  h2 { font-size: 1.1rem; margin: 32px 0 12px; }
+  .card { background: #fff; border: 1px solid var(--line); border-radius: 10px; padding: 18px; }
+  .qa-row { display: grid; grid-template-columns: 1fr 1.4fr auto; gap: 8px; margin-bottom: 10px; align-items: start; }
+  .qa-head { font-size: .8rem; color: var(--muted); text-transform: uppercase; letter-spacing: .04em; }
+  textarea, input[type=text] { width: 100%; font: inherit; padding: 8px 10px; border: 1px solid var(--line); border-radius: 6px; background: #fff; resize: vertical; }
+  textarea:focus, input:focus { outline: 2px solid var(--accent); outline-offset: -1px; }
+  button { font: inherit; border-radius: 6px; padding: 8px 14px; cursor: pointer; border: 1px solid var(--accent); background: var(--accent); color: #fff; }
+  button.ghost { background: #fff; color: var(--accent); }
+  button.del { background: #fff; color: var(--muted); border-color: var(--line); padding: 8px 10px; }
+  .chat { display: flex; flex-direction: column; gap: 10px; min-height: 120px; max-height: 380px; overflow-y: auto; margin-bottom: 14px; }
+  .msg { max-width: 85%; padding: 10px 14px; border-radius: 12px; }
+  .msg.user { align-self: flex-end; background: var(--accent); color: #fff; border-bottom-right-radius: 3px; }
+  .msg.bot { align-self: flex-start; background: #eef2f5; border-bottom-left-radius: 3px; }
+  .meta { font-size: .78rem; color: var(--muted); margin-top: 4px; }
+  .ask { display: flex; gap: 8px; }
+  .ask input { flex: 1; }
+  .chips { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 10px; }
+  .chips button { background: #fff; color: var(--accent); border-color: var(--line); font-size: .85rem; padding: 4px 10px; border-radius: 999px; }
+  .empty { color: var(--muted); font-size: .9rem; }
+  ol { padding-left: 20px; } ol li { margin-bottom: 6px; }
+  footer { margin-top: 40px; color: var(--muted); font-size: .85rem; text-align: center; }
+  @media (max-width: 560px) { .qa-row { grid-template-columns: 1fr; } .qa-head { display: none; } }
+</style>
+</head>
+<body>
+<main>
+  <h1>An assistant that answers customer questions from your own Q&amp;A list</h1>
+  <p class="sub">A working sample on made-up data. The real build connects to your Q&amp;A list and a chat window on your laptop.</p>
+
+  <h2>1. Your Q&amp;A list (edit, add or remove)</h2>
+  <div class="card">
+    <div class="qa-row qa-head"><div>Question</div><div>Answer</div><div></div></div>
+    <div id="qaList"></div>
+    <button class="ghost" id="addRow" type="button">+ Add a Q&amp;A</button>
+  </div>
+
+  <h2>2. Ask as a customer</h2>
+  <div class="card">
+    <div class="chat" id="chat"><div class="empty">Type a question below, or tap an example.</div></div>
+    <form class="ask" id="askForm">
+      <input type="text" id="question" value="What time are your opening hours on Saturday?" aria-label="Customer question">
+      <button type="submit">Run</button>
+    </form>
+    <div class="chips" id="chips"></div>
+  </div>
+
+  <h2>How the real build works</h2>
+  <ol>
+    <li>You keep your questions and answers in one simple list (a spreadsheet or a small admin page) and edit it any time.</li>
+    <li>The assistant reloads the list on each change, so new answers go live straight away.</li>
+    <li>Each customer question is matched against your list; an AI model rephrases the matched answer clearly but never invents facts beyond it.</li>
+    <li>If nothing matches well enough, the assistant says so and logs the question so you can add it to the list.</li>
+    <li>It runs in a clean chat window on your laptop, with short setup notes for managing the list.</li>
+  </ol>
+
+  <footer>Sample by Merchient</footer>
+</main>
+
+<script>
+(function () {
+  var STOP = ["a","an","the","is","are","do","does","you","your","i","my","me","we","to","of","for","on","in","it","can","how","what","when","where","there","be","and","or","with","any","have","has","this","that","at","by"];
+  var FALLBACK = "I'm not sure about that one. I've passed your question to the team and someone will reply by email.";
+
+  function tokens(text) {
+    var out = [];
+    String(text || "").toLowerCase().replace(/[^a-z0-9]+/g, " ").split(" ").forEach(function (w) {
+      if (w.length < 2 || STOP.indexOf(w) !== -1) return;
+      if (w.length > 3 && w.charAt(w.length - 1) === "s" && w.charAt(w.length - 2) !== "s") w = w.slice(0, -1);
+      if (out.indexOf(w) === -1) out.push(w);
+    });
+    return out;
+  }
+
+  // input: { qa: [{q, a}], question: string, threshold?: number, fallback?: string }
+  // output: { matched, matchedQuestion, answer, score }
+  window.sampleLogic = function (input) {
+    var qa = (input && input.qa) || [];
+    var threshold = (input && typeof input.threshold === "number") ? input.threshold : 0.5;
+    var fallback = (input && input.fallback) || FALLBACK;
+    var asked = tokens(input && input.question);
+    var best = null, bestScore = 0;
+    if (asked.length) {
+      qa.forEach(function (item) {
+        var kt = tokens(item.q);
+        if (!kt.length) return;
+        var hit = 0;
+        kt.forEach(function (t) { if (asked.indexOf(t) !== -1) hit++; });
+        var s = hit / kt.length;
+        if (s > bestScore) { bestScore = s; best = item; }
+      });
+    }
+    var score = Math.round(bestScore * 100) / 100;
+    if (best && bestScore >= threshold) {
+      return { matched: true, matchedQuestion: best.q, answer: best.a, score: score };
+    }
+    return { matched: false, matchedQuestion: null, answer: fallback, score: score };
+  };
+
+  var KB = [
+    { q: "What are your opening hours?", a: "We're open Monday to Saturday, 9am to 6pm. We're closed on Sundays." },
+    { q: "Do you offer refunds?", a: "Yes. Unused items can be returned within 30 days for a full refund to the original payment method." },
+    { q: "How long does delivery take?", a: "Standard delivery takes 3 to 5 working days. Express delivery arrives the next working day." },
+    { q: "Where are you located?", a: "Our shop is at 12 Sample Street, next to the town library." },
+    { q: "Do you repair laptops?", a: "Yes, we repair most laptop brands. Bring it in and we'll give you a quote within 24 hours." }
+  ];
+
+  window.SAMPLE_TESTS = [
+    { input: { qa: KB, question: "What time are your opening hours on Saturday?" },
+      expect: { matched: true, matchedQuestion: "What are your opening hours?", answer: KB[0].a, score: 1 } },
+    { input: { qa: KB, question: "Can I get a refund?" },
+      expect: { matched: true, matchedQuestion: "Do you offer refunds?", answer: KB[1].a, score: 0.5 } },
+    { input: { qa: KB, question: "How long will delivery take to my town?" },
+      expect: { matched: true, matchedQuestion: "How long does delivery take?", answer: KB[2].a, score: 1 } },
+    { input: { qa: KB, question: "Do you sell gift cards?" },
+      expect: { matched: false, matchedQuestion: null, answer: FALLBACK, score: 0 } },
+    { input: { qa: KB, question: "   " },
+      expect: { matched: false, matchedQuestion: null, answer: FALLBACK, score: 0 } }
+  ];
+
+  // ---- UI ----
+  var listEl = document.getElementById("qaList");
+  function addRow(q, a) {
+    var row = document.createElement("div");
+    row.className = "qa-row";
+    var tq = document.createElement("textarea"); tq.rows = 2; tq.className = "q"; tq.value = q || ""; tq.placeholder = "Customer question";
+    var ta = document.createElement("textarea"); ta.rows = 2; ta.className = "a"; ta.value = a || ""; ta.placeholder = "Your answer";
+    var del = document.createElement("button"); del.type = "button"; del.className = "del"; del.textContent = "Remove";
+    del.onclick = function () { row.remove(); };
+    row.appendChild(tq); row.appendChild(ta); row.appendChild(del);
+    listEl.appendChild(row);
+    return tq;
+  }
+  KB.forEach(function (x) { addRow(x.q, x.a); });
+  document.getElementById("addRow").onclick = function () { addRow("", "").focus(); };
+
+  function readKB() {
+    var out = [];
+    listEl.querySelectorAll(".qa-row").forEach(function (r) {
+      var q = r.querySelector(".q").value.trim(), a = r.querySelector(".a").value.trim();
+      if (q && a) out.push({ q: q, a: a });
+    });
+    return out;
+  }
+
+  var chat = document.getElementById("chat");
+  function bubble(cls, text, meta) {
+    var empty = chat.querySelector(".empty"); if (empty) empty.remove();
+    var d = document.createElement("div"); d.className = "msg " + cls; d.textContent = text;
+    if (meta) { var m = document.createElement("div"); m.className = "meta"; m.textContent = meta; d.appendChild(m); }
+    chat.appendChild(d); chat.scrollTop = chat.scrollHeight;
+  }
+
+  function ask(text) {
+    if (!text.trim()) return;
+    bubble("user", text);
+    var r = window.sampleLogic({ qa: readKB(), question: text });
+    bubble("bot", r.answer, r.matched
+      ? "Matched: “" + r.matchedQuestion + "” · score " + r.score
+      : "No close match (best score " + r.score + ") · question logged for review");
+  }
+
+  var qInput = document.getElementById("question");
+  document.getElementById("askForm").onsubmit = function (e) { e.preventDefault(); ask(qInput.value); qInput.value = ""; };
+
+  ["Can I get a refund?", "How long will delivery take to my town?", "Is the shop open on Sunday?", "Do you sell gift cards?", "Can you fix my laptop screen?"].forEach(function (t) {
+    var b = document.createElement("button"); b.type = "button"; b.textContent = t;
+    b.onclick = function () { ask(t); };
+    document.getElementById("chips").appendChild(b);
+  });
+})();
+</script>
+<!-- factory-selftest --><script>/* factory-selftest: runs the sample's own checks in the browser. The checker reads #selftest. */
+(function () {
+  var errors = [];
+  window.addEventListener('error', function (e) { errors.push(String(e.message || e)); });
+  function eq(a, b) { return JSON.stringify(a) === JSON.stringify(b); }
+  window.addEventListener('load', async function () {
+    var box = document.createElement('div');
+    box.id = 'selftest';
+    var tests = window.SAMPLE_TESTS || [], fn = window.sampleLogic, pass = 0, notes = [];
+    if (typeof fn !== 'function' || !tests.length) {
+      box.dataset.result = 'fail';
+      box.textContent = 'Self-test: the page has no sampleLogic or SAMPLE_TESTS';
+    } else {
+      for (var i = 0; i < tests.length; i++) {
+        var t = tests[i];
+        try {
+          var got = await fn(t.input);
+          if (eq(got, t.expect)) pass++;
+          else notes.push('check ' + (i + 1) + ': expected ' + JSON.stringify(t.expect) + ', got ' + JSON.stringify(got));
+        } catch (e) { notes.push('check ' + (i + 1) + ' threw: ' + e.message); }
+      }
+      box.dataset.result = (pass === tests.length && !errors.length) ? 'pass' : 'fail';
+      box.textContent = 'Self-test: ' + pass + ' of ' + tests.length + ' checks passed on the sample data'
+        + (notes.length ? ' (' + notes.join('; ') + ')' : '') + (errors.length ? ' Page errors: ' + errors.join('; ') : '');
+    }
+    box.style.cssText = 'font:12px/1.4 system-ui,sans-serif;color:#667;max-width:760px;margin:32px auto 16px;padding:10px 14px;border-top:1px solid #e3e3ea';
+    document.body.appendChild(box);
+  });
+})();
+</script></body>
+</html>
