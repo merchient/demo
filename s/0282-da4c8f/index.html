@@ -1,0 +1,264 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Lead scoring, lifecycle stage and owner routing</title>
+<style>
+  :root { --accent: #ff6a3d; --ink: #1f2933; --muted: #616e7c; --line: #e4e7eb; --bg: #fafbfc; }
+  * { box-sizing: border-box; }
+  body { margin: 0; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif; color: var(--ink); background: var(--bg); line-height: 1.5; }
+  main { max-width: 760px; margin: 0 auto; padding: 32px 20px 48px; }
+  h1 { font-size: 1.6rem; margin: 0 0 6px; }
+  .sub { color: var(--muted); margin: 0 0 28px; }
+  h2 { font-size: 1.1rem; margin: 32px 0 12px; }
+  .card { background: #fff; border: 1px solid var(--line); border-radius: 10px; padding: 20px; }
+  .grid { display: grid; grid-template-columns: 1fr 1fr; gap: 14px 18px; }
+  label { display: block; font-size: .85rem; color: var(--muted); margin-bottom: 4px; }
+  select, input[type=number] { width: 100%; padding: 8px 10px; border: 1px solid var(--line); border-radius: 6px; font: inherit; background: #fff; }
+  .checks { display: flex; flex-wrap: wrap; gap: 10px 20px; margin-top: 16px; }
+  .checks label { display: flex; align-items: center; gap: 6px; color: var(--ink); font-size: .95rem; margin: 0; }
+  .row { display: flex; gap: 10px; flex-wrap: wrap; margin-top: 18px; align-items: center; }
+  button { background: var(--accent); color: #fff; border: 0; border-radius: 6px; padding: 10px 20px; font: inherit; font-weight: 600; cursor: pointer; }
+  button.ghost { background: #fff; color: var(--ink); border: 1px solid var(--line); font-weight: 400; padding: 8px 12px; }
+  .stats { display: grid; grid-template-columns: repeat(3, 1fr); gap: 12px; margin-bottom: 16px; }
+  .stat { border: 1px solid var(--line); border-radius: 8px; padding: 12px; text-align: center; }
+  .stat b { display: block; font-size: 1.6rem; }
+  .stat span { font-size: .8rem; color: var(--muted); }
+  .kv { display: grid; grid-template-columns: 140px 1fr; gap: 6px 12px; margin: 0 0 14px; }
+  .kv dt { color: var(--muted); }
+  .kv dd { margin: 0; font-weight: 600; }
+  .pill { display: inline-block; background: #fff1ec; color: #b23c17; border-radius: 99px; padding: 2px 10px; font-size: .9rem; }
+  ul.reasons { margin: 0; padding-left: 18px; color: var(--muted); font-size: .92rem; }
+  ol li { margin-bottom: 6px; }
+  pre { background: #f3f4f6; border-radius: 6px; padding: 12px; overflow-x: auto; font-size: .8rem; }
+  footer { margin-top: 40px; color: var(--muted); font-size: .85rem; text-align: center; }
+  @media (max-width: 560px) { .grid { grid-template-columns: 1fr; } .kv { grid-template-columns: 1fr; } .stats { grid-template-columns: 1fr; } }
+</style>
+</head>
+<body>
+<main>
+  <h1>Lead scoring, lifecycle stage and owner routing</h1>
+  <p class="sub">A working sample on made-up data. The real build connects to HubSpot (or Marketo / Salesforce) and your CRM.</p>
+
+  <div class="card">
+    <div class="row" style="margin-top:0">
+      <span style="color:var(--muted);font-size:.9rem">Load a sample lead:</span>
+      <button class="ghost" data-preset="0">Lead A</button>
+      <button class="ghost" data-preset="1">Lead B</button>
+      <button class="ghost" data-preset="2">Lead C</button>
+      <button class="ghost" data-preset="3">Lead D</button>
+      <button class="ghost" data-preset="4">Lead E</button>
+    </div>
+    <div class="grid" style="margin-top:18px">
+      <div><label for="seniority">Job seniority</label>
+        <select id="seniority"><option>C-level</option><option>VP</option><option>Director</option><option>Manager</option><option>Individual contributor</option></select></div>
+      <div><label for="companySize">Company size (employees)</label>
+        <select id="companySize"><option>1-49</option><option>50-199</option><option>200-999</option><option>1000+</option></select></div>
+      <div><label for="industry">Industry</label>
+        <select id="industry"><option>Software</option><option>Financial services</option><option>Healthcare</option><option>Retail</option><option>Manufacturing</option><option>Education</option></select></div>
+      <div><label for="region">Region</label>
+        <select id="region"><option>India</option><option>APAC</option><option>EMEA</option><option>Americas</option></select></div>
+      <div><label for="emailType">Email type</label>
+        <select id="emailType"><option value="business">Business (e.g. lead@example.com)</option><option value="personal">Personal / free mailbox</option></select></div>
+      <div><label for="pageViews">Page views (last 30 days)</label><input type="number" id="pageViews" min="0"></div>
+      <div><label for="emailClicks">Email clicks (last 30 days)</label><input type="number" id="emailClicks" min="0"></div>
+      <div><label for="daysSinceLastActivity">Days since last activity</label><input type="number" id="daysSinceLastActivity" min="0"></div>
+    </div>
+    <div class="checks">
+      <label><input type="checkbox" id="pricingPageVisit"> Visited pricing page</label>
+      <label><input type="checkbox" id="webinarAttended"> Attended webinar</label>
+      <label><input type="checkbox" id="demoRequested"> Requested demo</label>
+      <label><input type="checkbox" id="competitor"> Competitor domain</label>
+    </div>
+    <div class="row"><button id="run">Run scoring</button></div>
+  </div>
+
+  <h2>What the automation does</h2>
+  <div class="card" id="out"></div>
+
+  <h2>How the real build works</h2>
+  <ol>
+    <li>A HubSpot workflow (or Marketo smart campaign) triggers when a contact is created or a tracked event lands: page view, email click, form submit, webinar attendance.</li>
+    <li>Fit and engagement scores are written to HubSpot score properties using the rules above, with decay for inactive contacts.</li>
+    <li>Lifecycle stage is set from the score and demo request, only ever moving forward, and synced to the Salesforce lead/contact.</li>
+    <li>Qualified leads are assigned to an owner by region and company size, with a follow-up task created; others are enrolled in the right nurture workflow.</li>
+    <li>Scores, stages and owners are synced to the warehouse so SQL reports can check MQL to SQL conversion and tune the thresholds.</li>
+  </ol>
+
+  <h2>Scoring rules used</h2>
+  <ul class="reasons">
+    <li>Fit: seniority (3 to 25), company size (3 to 20), target industry +10, personal email −10. Floor at 0.</li>
+    <li>Engagement: page views 2 each (max 20), email clicks 3 each (max 15), pricing page +15, webinar +10, demo +30, inactive over 30 days −10. Floor at 0.</li>
+    <li>Stage: demo request with fit 25+ → Sales qualified lead; score 60+ → Marketing qualified lead; 30+ → Lead; else Subscriber. Competitors → Other.</li>
+    <li>Owner: qualified leads at 1000+ employees go to the Enterprise AE for the region, the rest to the regional SDR; everyone else goes to the nurture queue.</li>
+  </ul>
+
+  <footer>Sample by Merchient</footer>
+</main>
+
+<script>
+window.sampleLogic = function (input) {
+  var i = input || {};
+  if (i.competitor) {
+    return {
+      fitScore: 0, engagementScore: 0, score: 0,
+      lifecycleStage: "Other", hubspotValue: "other",
+      owner: "None (excluded)",
+      nextAction: "Exclude from scoring and nurture",
+      reasons: ["Competitor domain: excluded"]
+    };
+  }
+  var reasons = [];
+  var seniorityPts = { "C-level": 25, "VP": 20, "Director": 15, "Manager": 10, "Individual contributor": 3 };
+  var sizePts = { "1-49": 3, "50-199": 8, "200-999": 15, "1000+": 20 };
+  var targetIndustries = ["Software", "Financial services", "Healthcare"];
+
+  var fit = 0;
+  var s = seniorityPts[i.seniority] || 0;
+  if (s) { fit += s; reasons.push("Seniority " + i.seniority + ": +" + s); }
+  var z = sizePts[i.companySize] || 0;
+  if (z) { fit += z; reasons.push("Company size " + i.companySize + ": +" + z); }
+  if (targetIndustries.indexOf(i.industry) !== -1) { fit += 10; reasons.push("Target industry " + i.industry + ": +10"); }
+  if (i.emailType === "personal") { fit -= 10; reasons.push("Personal email: -10"); }
+  fit = Math.max(0, fit);
+
+  var eng = 0;
+  var pv = Math.min((Number(i.pageViews) || 0) * 2, 20);
+  if (pv > 0) { eng += pv; reasons.push("Page views (" + i.pageViews + "): +" + pv); }
+  var ec = Math.min((Number(i.emailClicks) || 0) * 3, 15);
+  if (ec > 0) { eng += ec; reasons.push("Email clicks (" + i.emailClicks + "): +" + ec); }
+  if (i.pricingPageVisit) { eng += 15; reasons.push("Pricing page visit: +15"); }
+  if (i.webinarAttended) { eng += 10; reasons.push("Webinar attended: +10"); }
+  if (i.demoRequested) { eng += 30; reasons.push("Demo requested: +30"); }
+  var days = Number(i.daysSinceLastActivity) || 0;
+  if (days > 30) { eng -= 10; reasons.push("Inactive " + days + " days: -10"); }
+  eng = Math.max(0, eng);
+
+  var score = Math.min(100, fit + eng);
+
+  var stage, value, action;
+  if (i.demoRequested && fit >= 25) {
+    stage = "Sales qualified lead"; value = "salesqualifiedlead";
+    action = "Create deal and task: call within 4 business hours";
+  } else if (score >= 60) {
+    stage = "Marketing qualified lead"; value = "marketingqualifiedlead";
+    action = "Create task: SDR follow-up within 1 business day";
+  } else if (score >= 30) {
+    stage = "Lead"; value = "lead";
+    action = "Enrol in nurture workflow: Product education";
+  } else {
+    stage = "Subscriber"; value = "subscriber";
+    action = "Enrol in nurture workflow: Newsletter";
+  }
+
+  var enterprise = { "India": "Enterprise AE, India (Owner E1)", "APAC": "Enterprise AE, APAC (Owner E2)", "EMEA": "Enterprise AE, EMEA (Owner E3)", "Americas": "Enterprise AE, Americas (Owner E4)" };
+  var sdr = { "India": "SDR, India (Owner S1)", "APAC": "SDR, APAC (Owner S2)", "EMEA": "SDR, EMEA (Owner S3)", "Americas": "SDR, Americas (Owner S4)" };
+  var owner;
+  if (value === "salesqualifiedlead" || value === "marketingqualifiedlead") {
+    owner = (i.companySize === "1000+" ? enterprise[i.region] : sdr[i.region]) || "Unassigned (review queue)";
+  } else {
+    owner = "Marketing nurture queue";
+  }
+
+  return {
+    fitScore: fit, engagementScore: eng, score: score,
+    lifecycleStage: stage, hubspotValue: value,
+    owner: owner, nextAction: action, reasons: reasons
+  };
+};
+
+window.SAMPLE_TESTS = [
+  {
+    input: { seniority: "VP", companySize: "1000+", industry: "Software", region: "India", emailType: "business", pageViews: 6, emailClicks: 2, daysSinceLastActivity: 2, pricingPageVisit: true, webinarAttended: false, demoRequested: true, competitor: false },
+    expect: { fitScore: 50, engagementScore: 63, score: 100, lifecycleStage: "Sales qualified lead", hubspotValue: "salesqualifiedlead", owner: "Enterprise AE, India (Owner E1)", nextAction: "Create deal and task: call within 4 business hours", reasons: ["Seniority VP: +20", "Company size 1000+: +20", "Target industry Software: +10", "Page views (6): +12", "Email clicks (2): +6", "Pricing page visit: +15", "Demo requested: +30"] }
+  },
+  {
+    input: { seniority: "Manager", companySize: "200-999", industry: "Retail", region: "EMEA", emailType: "business", pageViews: 5, emailClicks: 3, daysSinceLastActivity: 5, pricingPageVisit: true, webinarAttended: true, demoRequested: false, competitor: false },
+    expect: { fitScore: 25, engagementScore: 44, score: 69, lifecycleStage: "Marketing qualified lead", hubspotValue: "marketingqualifiedlead", owner: "SDR, EMEA (Owner S3)", nextAction: "Create task: SDR follow-up within 1 business day", reasons: ["Seniority Manager: +10", "Company size 200-999: +15", "Page views (5): +10", "Email clicks (3): +9", "Pricing page visit: +15", "Webinar attended: +10"] }
+  },
+  {
+    input: { seniority: "Individual contributor", companySize: "1-49", industry: "Healthcare", region: "Americas", emailType: "personal", pageViews: 3, emailClicks: 1, daysSinceLastActivity: 45, pricingPageVisit: false, webinarAttended: true, demoRequested: false, competitor: false },
+    expect: { fitScore: 6, engagementScore: 9, score: 15, lifecycleStage: "Subscriber", hubspotValue: "subscriber", owner: "Marketing nurture queue", nextAction: "Enrol in nurture workflow: Newsletter", reasons: ["Seniority Individual contributor: +3", "Company size 1-49: +3", "Target industry Healthcare: +10", "Personal email: -10", "Page views (3): +6", "Email clicks (1): +3", "Webinar attended: +10", "Inactive 45 days: -10"] }
+  },
+  {
+    input: { seniority: "Individual contributor", companySize: "1-49", industry: "Retail", region: "APAC", emailType: "personal", pageViews: 15, emailClicks: 10, daysSinceLastActivity: 1, pricingPageVisit: true, webinarAttended: false, demoRequested: true, competitor: false },
+    expect: { fitScore: 0, engagementScore: 80, score: 80, lifecycleStage: "Marketing qualified lead", hubspotValue: "marketingqualifiedlead", owner: "SDR, APAC (Owner S2)", nextAction: "Create task: SDR follow-up within 1 business day", reasons: ["Seniority Individual contributor: +3", "Company size 1-49: +3", "Personal email: -10", "Page views (15): +20", "Email clicks (10): +15", "Pricing page visit: +15", "Demo requested: +30"] }
+  },
+  {
+    input: { seniority: "Director", companySize: "1000+", industry: "Software", region: "India", emailType: "business", pageViews: 12, emailClicks: 4, daysSinceLastActivity: 3, pricingPageVisit: true, webinarAttended: true, demoRequested: true, competitor: true },
+    expect: { fitScore: 0, engagementScore: 0, score: 0, lifecycleStage: "Other", hubspotValue: "other", owner: "None (excluded)", nextAction: "Exclude from scoring and nurture", reasons: ["Competitor domain: excluded"] }
+  }
+];
+
+(function () {
+  var fields = ["seniority", "companySize", "industry", "region", "emailType", "pageViews", "emailClicks", "daysSinceLastActivity"];
+  var checks = ["pricingPageVisit", "webinarAttended", "demoRequested", "competitor"];
+  function $(id) { return document.getElementById(id); }
+  function load(inp) {
+    fields.forEach(function (f) { $(f).value = inp[f]; });
+    checks.forEach(function (c) { $(c).checked = !!inp[c]; });
+  }
+  function read() {
+    var o = {};
+    fields.forEach(function (f) { var el = $(f); o[f] = el.type === "number" ? Number(el.value) || 0 : el.value; });
+    checks.forEach(function (c) { o[c] = $(c).checked; });
+    return o;
+  }
+  function esc(t) { return String(t).replace(/[&<>"]/g, function (c) { return { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]; }); }
+  function run() {
+    var r = window.sampleLogic(read());
+    var html = '<div class="stats">' +
+      '<div class="stat"><b>' + r.fitScore + '</b><span>Fit score</span></div>' +
+      '<div class="stat"><b>' + r.engagementScore + '</b><span>Engagement score</span></div>' +
+      '<div class="stat"><b>' + r.score + '</b><span>Total lead score</span></div></div>' +
+      '<dl class="kv"><dt>Lifecycle stage</dt><dd><span class="pill">' + esc(r.lifecycleStage) + '</span></dd>' +
+      '<dt>HubSpot value</dt><dd><code>lifecyclestage = ' + esc(r.hubspotValue) + '</code></dd>' +
+      '<dt>Contact owner</dt><dd>' + esc(r.owner) + '</dd>' +
+      '<dt>Next action</dt><dd>' + esc(r.nextAction) + '</dd></dl>' +
+      '<div style="font-size:.85rem;color:var(--muted);margin-bottom:4px">Why:</div><ul class="reasons">' +
+      r.reasons.map(function (x) { return '<li>' + esc(x) + '</li>'; }).join('') + '</ul>' +
+      '<details style="margin-top:14px"><summary style="cursor:pointer;color:var(--muted);font-size:.85rem">Properties written to the contact</summary><pre>' +
+      esc(JSON.stringify({ hs_lead_fit_score: r.fitScore, hs_lead_engagement_score: r.engagementScore, hubspotscore: r.score, lifecyclestage: r.hubspotValue, hubspot_owner: r.owner }, null, 2)) + '</pre></details>';
+    $("out").innerHTML = html;
+  }
+  var presets = window.SAMPLE_TESTS.map(function (t) { return t.input; });
+  Array.prototype.forEach.call(document.querySelectorAll("[data-preset]"), function (b) {
+    b.addEventListener("click", function () { load(presets[Number(b.getAttribute("data-preset"))]); run(); });
+  });
+  $("run").addEventListener("click", run);
+  load(presets[0]);
+  run();
+})();
+</script>
+<!-- factory-selftest --><script>/* factory-selftest: runs the sample's own checks in the browser. The checker reads #selftest. */
+(function () {
+  var errors = [];
+  window.addEventListener('error', function (e) { errors.push(String(e.message || e)); });
+  function eq(a, b) { return JSON.stringify(a) === JSON.stringify(b); }
+  window.addEventListener('load', async function () {
+    var box = document.createElement('div');
+    box.id = 'selftest';
+    var tests = window.SAMPLE_TESTS || [], fn = window.sampleLogic, pass = 0, notes = [];
+    if (typeof fn !== 'function' || !tests.length) {
+      box.dataset.result = 'fail';
+      box.textContent = 'Self-test: the page has no sampleLogic or SAMPLE_TESTS';
+    } else {
+      for (var i = 0; i < tests.length; i++) {
+        var t = tests[i];
+        try {
+          var got = await fn(t.input);
+          if (eq(got, t.expect)) pass++;
+          else notes.push('check ' + (i + 1) + ': expected ' + JSON.stringify(t.expect) + ', got ' + JSON.stringify(got));
+        } catch (e) { notes.push('check ' + (i + 1) + ' threw: ' + e.message); }
+      }
+      box.dataset.result = (pass === tests.length && !errors.length) ? 'pass' : 'fail';
+      box.textContent = 'Self-test: ' + pass + ' of ' + tests.length + ' checks passed on the sample data'
+        + (notes.length ? ' (' + notes.join('; ') + ')' : '') + (errors.length ? ' Page errors: ' + errors.join('; ') : '');
+    }
+    box.style.cssText = 'font:12px/1.4 system-ui,sans-serif;color:#667;max-width:760px;margin:32px auto 16px;padding:10px 14px;border-top:1px solid #e3e3ea';
+    document.body.appendChild(box);
+  });
+})();
+</script></body>
+</html>
