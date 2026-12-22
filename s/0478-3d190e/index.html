@@ -1,0 +1,186 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Website FAQ assistant – sample</title>
+<style>
+  :root { --accent: #2f6f62; --bg: #f7f8f7; --ink: #1d2422; --muted: #5d6865; --line: #dfe4e2; }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--ink);
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif; line-height: 1.55; }
+  main { max-width: 760px; margin: 0 auto; padding: 40px 20px 24px; }
+  h1 { font-size: 1.7rem; margin: 0 0 6px; }
+  .lead { color: var(--muted); margin: 0 0 28px; }
+  .card { background: #fff; border: 1px solid var(--line); border-radius: 12px; padding: 22px; margin-bottom: 22px; }
+  h2 { font-size: 1.1rem; margin: 0 0 12px; }
+  label { display: block; font-weight: 600; margin-bottom: 6px; }
+  textarea { width: 100%; font: inherit; padding: 10px 12px; border: 1px solid var(--line); border-radius: 8px; resize: vertical; min-height: 70px; }
+  textarea:focus { outline: 2px solid var(--accent); border-color: transparent; }
+  .row { display: flex; gap: 10px; flex-wrap: wrap; margin-top: 12px; align-items: center; }
+  button { font: inherit; border: 0; border-radius: 8px; padding: 10px 18px; cursor: pointer; }
+  .run { background: var(--accent); color: #fff; font-weight: 600; }
+  .chip { background: #eaf2ef; color: var(--accent); padding: 6px 12px; font-size: .9rem; }
+  .bubble { background: #eaf2ef; border-radius: 10px; padding: 14px 16px; margin: 12px 0; }
+  .bubble.handoff { background: #fdf3e4; }
+  .meta { font-size: .9rem; color: var(--muted); }
+  .meta b { color: var(--ink); }
+  pre { background: #f2f4f3; border-radius: 8px; padding: 12px; overflow-x: auto; font-size: .85rem; margin: 10px 0 0; }
+  table { width: 100%; border-collapse: collapse; font-size: .92rem; }
+  td, th { text-align: left; padding: 8px 6px; border-bottom: 1px solid var(--line); vertical-align: top; }
+  th { color: var(--muted); font-weight: 600; }
+  ol { padding-left: 20px; margin: 0; } ol li { margin-bottom: 6px; }
+  footer { text-align: center; color: var(--muted); font-size: .85rem; padding: 10px 0 30px; }
+</style>
+</head>
+<body>
+<main>
+  <h1>A customer FAQ form that answers visitors' questions from your business info</h1>
+  <p class="lead">A working sample on made-up data. The real build connects to your website (HTML/PHP form) and an AI model trained on your business info and FAQs.</p>
+
+  <section class="card">
+    <h2>Ask Northwind Bakery &amp; Cafe a question</h2>
+    <label for="q">Customer question</label>
+    <textarea id="q">What time do you open on Sunday?</textarea>
+    <div class="row">
+      <button class="run" id="run">Run</button>
+      <span class="meta">Try:</span>
+      <button class="chip" data-q="Do you have vegan options?">Vegan options?</button>
+      <button class="chip" data-q="Can I order a birthday cake for Friday?">Birthday cake</button>
+      <button class="chip" data-q="Do you deliver to my area?">Delivery</button>
+      <button class="chip" data-q="Do you sell gift cards?">Gift cards</button>
+    </div>
+    <div id="out"></div>
+  </section>
+
+  <section class="card">
+    <h2>Business info and FAQs the assistant uses</h2>
+    <table id="faqs"><tr><th>Topic</th><th>Answer</th></tr></table>
+  </section>
+
+  <section class="card">
+    <h2>How the real build works</h2>
+    <ol>
+      <li>We collect your business info and FAQs into one knowledge file you can edit.</li>
+      <li>A form widget is added to your website (plain HTML/JS, with a small PHP endpoint).</li>
+      <li>The PHP endpoint sends the question plus your knowledge file to the AI model, which answers only from that content.</li>
+      <li>If the answer isn't in your info, the form asks for the visitor's email and forwards the question to your support inbox.</li>
+      <li>Unanswered questions are logged so you can add new FAQs over time.</li>
+    </ol>
+  </section>
+</main>
+<footer>Sample by Merchient</footer>
+
+<script>
+(function () {
+  var FAQS = [
+    { id: "hours", topic: "Opening hours",
+      keywords: ["open", "hours", "close", "closing", "opening", "time", "sunday", "saturday"],
+      answer: "We're open Tuesday to Sunday, 7am to 4pm. We're closed on Mondays." },
+    { id: "delivery", topic: "Delivery",
+      keywords: ["deliver", "delivery", "ship", "shipping", "area"],
+      answer: "We deliver within 5 miles of the cafe for orders over $25. Delivery is same day if you order before 11am." },
+    { id: "cakes", topic: "Custom cakes",
+      keywords: ["cake", "cakes", "custom", "birthday", "wedding", "order"],
+      answer: "Custom cakes need 72 hours' notice. Use the cake order form on our website or ask at the counter." },
+    { id: "allergens", topic: "Allergens and diets",
+      keywords: ["gluten", "vegan", "allergy", "allergies", "nut", "nuts", "dairy"],
+      answer: "We offer vegan and gluten-free options every day. All items are made in a kitchen that handles nuts, so any item may contain traces of nuts." },
+    { id: "parking", topic: "Parking",
+      keywords: ["parking", "park", "car"],
+      answer: "Free street parking is available on Elm Street, and there is a public car park one block away." },
+    { id: "refunds", topic: "Refunds and cancellations",
+      keywords: ["refund", "return", "cancel", "cancellation", "money"],
+      answer: "Orders can be cancelled up to 24 hours before pickup for a full refund. Custom cakes are non-refundable after decorating begins." }
+  ];
+  var FALLBACK = "I'm not sure about that one. Leave your email and our team will reply within one business day.";
+
+  window.sampleLogic = function (input) {
+    var q = (input && typeof input.question === "string") ? input.question : "";
+    var words = q.toLowerCase().replace(/[^a-z0-9\s]/g, " ").split(/\s+/).filter(Boolean);
+    if (words.length === 0) {
+      return { faqId: null, answer: "Please type a question first.", confidence: "none", handoff: false };
+    }
+    var set = {};
+    words.forEach(function (w) { set[w] = true; });
+    var best = null, bestScore = 0;
+    FAQS.forEach(function (f) {
+      var s = 0;
+      f.keywords.forEach(function (k) { if (set[k]) s++; });
+      if (s > bestScore) { bestScore = s; best = f; }
+    });
+    if (!best) {
+      return { faqId: null, answer: FALLBACK, confidence: "none", handoff: true };
+    }
+    return { faqId: best.id, answer: best.answer, confidence: bestScore >= 2 ? "high" : "medium", handoff: false };
+  };
+
+  window.SAMPLE_TESTS = [
+    { input: { question: "What time do you open on Sunday?" },
+      expect: { faqId: "hours", answer: "We're open Tuesday to Sunday, 7am to 4pm. We're closed on Mondays.", confidence: "high", handoff: false } },
+    { input: { question: "Do you have vegan options?" },
+      expect: { faqId: "allergens", answer: "We offer vegan and gluten-free options every day. All items are made in a kitchen that handles nuts, so any item may contain traces of nuts.", confidence: "medium", handoff: false } },
+    { input: { question: "Can I order a birthday cake for Friday?" },
+      expect: { faqId: "cakes", answer: "Custom cakes need 72 hours' notice. Use the cake order form on our website or ask at the counter.", confidence: "high", handoff: false } },
+    { input: { question: "Do you sell gift cards?" },
+      expect: { faqId: null, answer: "I'm not sure about that one. Leave your email and our team will reply within one business day.", confidence: "none", handoff: true } },
+    { input: { question: "   " },
+      expect: { faqId: null, answer: "Please type a question first.", confidence: "none", handoff: false } }
+  ];
+
+  function esc(s) { return String(s).replace(/[&<>"]/g, function (c) { return { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]; }); }
+
+  var table = document.getElementById("faqs");
+  FAQS.forEach(function (f) {
+    var tr = document.createElement("tr");
+    tr.innerHTML = "<td><b>" + esc(f.topic) + "</b></td><td>" + esc(f.answer) + "</td>";
+    table.appendChild(tr);
+  });
+
+  function run() {
+    var r = window.sampleLogic({ question: document.getElementById("q").value });
+    var topic = "none";
+    FAQS.forEach(function (f) { if (f.id === r.faqId) topic = f.topic; });
+    document.getElementById("out").innerHTML =
+      '<div class="bubble' + (r.handoff ? ' handoff' : '') + '">' + esc(r.answer) + '</div>' +
+      '<div class="meta">Matched FAQ: <b>' + esc(topic) + '</b> · Confidence: <b>' + esc(r.confidence) + '</b> · Send to support: <b>' + (r.handoff ? "yes, ask for email" : "no") + '</b></div>' +
+      '<pre>' + esc(JSON.stringify(r, null, 2)) + '</pre>';
+  }
+  document.getElementById("run").addEventListener("click", run);
+  Array.prototype.forEach.call(document.querySelectorAll(".chip"), function (b) {
+    b.addEventListener("click", function () { document.getElementById("q").value = b.getAttribute("data-q"); run(); });
+  });
+  run();
+})();
+</script>
+<!-- factory-selftest --><script>/* factory-selftest: runs the sample's own checks in the browser. The checker reads #selftest. */
+(function () {
+  var errors = [];
+  window.addEventListener('error', function (e) { errors.push(String(e.message || e)); });
+  function eq(a, b) { return JSON.stringify(a) === JSON.stringify(b); }
+  window.addEventListener('load', async function () {
+    var box = document.createElement('div');
+    box.id = 'selftest';
+    var tests = window.SAMPLE_TESTS || [], fn = window.sampleLogic, pass = 0, notes = [];
+    if (typeof fn !== 'function' || !tests.length) {
+      box.dataset.result = 'fail';
+      box.textContent = 'Self-test: the page has no sampleLogic or SAMPLE_TESTS';
+    } else {
+      for (var i = 0; i < tests.length; i++) {
+        var t = tests[i];
+        try {
+          var got = await fn(t.input);
+          if (eq(got, t.expect)) pass++;
+          else notes.push('check ' + (i + 1) + ': expected ' + JSON.stringify(t.expect) + ', got ' + JSON.stringify(got));
+        } catch (e) { notes.push('check ' + (i + 1) + ' threw: ' + e.message); }
+      }
+      box.dataset.result = (pass === tests.length && !errors.length) ? 'pass' : 'fail';
+      box.textContent = 'Self-test: ' + pass + ' of ' + tests.length + ' checks passed on the sample data'
+        + (notes.length ? ' (' + notes.join('; ') + ')' : '') + (errors.length ? ' Page errors: ' + errors.join('; ') : '');
+    }
+    box.style.cssText = 'font:12px/1.4 system-ui,sans-serif;color:#667;max-width:760px;margin:32px auto 16px;padding:10px 14px;border-top:1px solid #e3e3ea';
+    document.body.appendChild(box);
+  });
+})();
+</script></body>
+</html>
