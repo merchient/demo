@@ -1,0 +1,309 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Google Sheet order row to Zoho Books customer and invoice</title>
+<style>
+  :root { --accent: #0f766e; --bg: #f7f8f8; --ink: #1f2933; --muted: #5f6b76; --line: #dde3e8; }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--ink);
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif; line-height: 1.5; }
+  main { max-width: 760px; margin: 0 auto; padding: 32px 20px 48px; }
+  h1 { font-size: 1.6rem; margin: 0 0 6px; line-height: 1.25; }
+  .sub { color: var(--muted); margin: 0 0 28px; }
+  h2 { font-size: 1.1rem; margin: 0 0 12px; }
+  .card { background: #fff; border: 1px solid var(--line); border-radius: 10px; padding: 20px; margin-bottom: 20px; }
+  .grid { display: grid; grid-template-columns: 1fr 1fr; gap: 12px 16px; }
+  @media (max-width: 560px) { .grid { grid-template-columns: 1fr; } }
+  label { display: block; font-size: .85rem; color: var(--muted); }
+  input, textarea { width: 100%; margin-top: 4px; padding: 8px 10px; font: inherit; font-size: .95rem;
+    border: 1px solid var(--line); border-radius: 6px; background: #fff; color: var(--ink); }
+  textarea { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: .85rem; min-height: 70px; }
+  input:focus, textarea:focus { outline: 2px solid var(--accent); outline-offset: 0; border-color: var(--accent); }
+  .full { grid-column: 1 / -1; }
+  .presets { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 16px; }
+  button { font: inherit; border-radius: 6px; cursor: pointer; }
+  .preset { background: #fff; border: 1px solid var(--line); padding: 6px 12px; font-size: .85rem; }
+  .preset:hover { border-color: var(--accent); color: var(--accent); }
+  .run { background: var(--accent); color: #fff; border: 0; padding: 10px 22px; margin-top: 16px; font-weight: 600; }
+  .badge { display: inline-block; padding: 3px 10px; border-radius: 999px; font-size: .8rem; font-weight: 600; margin-bottom: 12px; }
+  .ok { background: #d9f2ee; color: #0b5a53; }
+  .error { background: #fde4e1; color: #9b2c1f; }
+  .skipped { background: #fdf1d6; color: #7a5a0c; }
+  table { width: 100%; border-collapse: collapse; font-size: .92rem; margin-bottom: 14px; }
+  th, td { text-align: left; padding: 6px 8px; border-bottom: 1px solid var(--line); vertical-align: top; }
+  th { color: var(--muted); font-weight: 500; width: 40%; }
+  ul.errs { margin: 0 0 12px; padding-left: 20px; color: #9b2c1f; }
+  pre { background: #f1f4f6; border-radius: 6px; padding: 12px; overflow-x: auto; font-size: .8rem; margin: 0; }
+  details summary { cursor: pointer; color: var(--muted); font-size: .85rem; margin-bottom: 8px; }
+  ol li { margin-bottom: 6px; }
+  footer { text-align: center; color: var(--muted); font-size: .85rem; margin-top: 24px; }
+</style>
+</head>
+<body>
+<main>
+  <h1>Move a new order row from the Google Sheet into Zoho Books</h1>
+  <p class="sub">A working sample on made-up data. The real build connects to Google Sheets, Make.com and Zoho Books.</p>
+
+  <section class="card">
+    <h2>1. The order row in the sheet</h2>
+    <div class="presets">
+      <button class="preset" data-p="0">New customer</button>
+      <button class="preset" data-p="1">Returning customer</button>
+      <button class="preset" data-p="2">Row with missing data</button>
+      <button class="preset" data-p="3">Order already invoiced</button>
+    </div>
+    <div class="grid">
+      <label>order_id<input id="order_id"></label>
+      <label>order_date (YYYY-MM-DD)<input id="order_date"></label>
+      <label>customer_name<input id="customer_name"></label>
+      <label>customer_email<input id="customer_email"></label>
+      <label class="full">billing_address<input id="billing_address"></label>
+      <label>item_name<input id="item_name"></label>
+      <label>quantity<input id="quantity"></label>
+      <label>unit_price<input id="unit_price"></label>
+      <label>tax_percent (blank = 0)<input id="tax_percent"></label>
+    </div>
+  </section>
+
+  <section class="card">
+    <h2>2. What Zoho Books already has (simulated)</h2>
+    <div class="grid">
+      <label class="full">Existing contacts (JSON)<textarea id="contacts"></textarea></label>
+      <label class="full">Existing invoice reference numbers (comma separated)<input id="refs"></label>
+    </div>
+    <button class="run" id="run">Run</button>
+  </section>
+
+  <section class="card" id="out">
+    <h2>3. What the automation does</h2>
+    <div id="result"></div>
+  </section>
+
+  <section class="card">
+    <h2>How the real build works</h2>
+    <ol>
+      <li>Google Sheets "Watch New Rows" module picks up each new order row in Make.com.</li>
+      <li>The row is checked: required fields, date format, email, quantity and price. Bad rows get a note written back to the sheet and stop there.</li>
+      <li>Zoho Books "Search Contacts" by email: update the contact if found, create it if not.</li>
+      <li>Zoho Books "Search Invoices" by reference number (the order ID) so a re-run never makes a duplicate, then "Create an Invoice" with the line item and tax.</li>
+      <li>A status column in the sheet is updated ("Synced", "Skipped" or the error), and Make.com error handlers retry on timeouts. Delivered as a blueprint you import and connect.</li>
+    </ol>
+  </section>
+
+  <footer>Sample by Merchient</footer>
+</main>
+
+<script>
+window.sampleLogic = function (input) {
+  var row = (input && input.row) || {};
+  var contacts = (input && input.existing_contacts) || [];
+  var refs = (input && input.existing_invoice_refs) || [];
+
+  function str(v) { return (v === null || v === undefined) ? "" : String(v).trim(); }
+  function num(v) { var s = str(v); return s === "" ? NaN : Number(s); }
+  function round2(x) { return Math.round(x * 100) / 100; }
+
+  var orderId = str(row.order_id);
+  var date = str(row.order_date);
+  var name = str(row.customer_name);
+  var email = str(row.customer_email).toLowerCase();
+  var address = str(row.billing_address);
+  var item = str(row.item_name);
+  var qty = num(row.quantity);
+  var price = num(row.unit_price);
+  var taxRaw = str(row.tax_percent);
+  var tax = taxRaw === "" ? 0 : Number(taxRaw);
+
+  var errors = [];
+  if (!orderId) errors.push("order_id is missing");
+  if (!date) errors.push("order_date is missing");
+  else if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) errors.push("order_date must be YYYY-MM-DD");
+  if (!name) errors.push("customer_name is missing");
+  if (!email) errors.push("customer_email is missing");
+  else if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email)) errors.push("customer_email is not a valid email");
+  if (!item) errors.push("item_name is missing");
+  if (!(isFinite(qty) && qty > 0)) errors.push("quantity must be a number above 0");
+  if (!(isFinite(price) && price >= 0)) errors.push("unit_price must be a number of 0 or more");
+  if (!(isFinite(tax) && tax >= 0 && tax <= 100)) errors.push("tax_percent must be a number from 0 to 100");
+
+  if (errors.length) {
+    return { status: "error", errors: errors, sheet_note: "Not sent: " + errors.join("; ") };
+  }
+
+  for (var i = 0; i < refs.length; i++) {
+    if (str(refs[i]) === orderId) {
+      return { status: "skipped", reason: "Invoice " + orderId + " already exists in Zoho Books", sheet_note: "Skipped: duplicate order" };
+    }
+  }
+
+  var match = null;
+  for (var j = 0; j < contacts.length; j++) {
+    if (str(contacts[j].email).toLowerCase() === email) { match = contacts[j]; break; }
+  }
+
+  var sub = round2(qty * price);
+  var taxTotal = round2(sub * tax / 100);
+  return {
+    status: "ok",
+    contact: {
+      action: match ? "update" : "create",
+      contact_id: match ? match.contact_id : null,
+      contact_name: name,
+      email: email,
+      billing_address: address
+    },
+    invoice: {
+      action: "create",
+      reference_number: orderId,
+      date: date,
+      line_items: [{ name: item, quantity: qty, rate: price, tax_percentage: tax }],
+      sub_total: sub,
+      tax_total: taxTotal,
+      total: round2(sub + taxTotal)
+    },
+    sheet_note: "Synced to Zoho Books"
+  };
+};
+
+window.SAMPLE_TESTS = [
+  {
+    input: {
+      row: { order_id: "ORD-1001", order_date: "2026-12-01", customer_name: "Northwind Clinic", customer_email: "northwind@example.com",
+        billing_address: "4 Quay Lane, Harbourtown", item_name: "Ceramic Mug", quantity: "4", unit_price: "12.50", tax_percent: "15" },
+      existing_contacts: [], existing_invoice_refs: []
+    },
+    expect: {
+      status: "ok",
+      contact: { action: "create", contact_id: null, contact_name: "Northwind Clinic", email: "northwind@example.com", billing_address: "4 Quay Lane, Harbourtown" },
+      invoice: { action: "create", reference_number: "ORD-1001", date: "2026-12-01",
+        line_items: [{ name: "Ceramic Mug", quantity: 4, rate: 12.5, tax_percentage: 15 }], sub_total: 50, tax_total: 7.5, total: 57.5 },
+      sheet_note: "Synced to Zoho Books"
+    }
+  },
+  {
+    input: {
+      row: { order_id: "ORD-1002", order_date: "2026-12-02", customer_name: "Lead B", customer_email: " Lead.B@Example.com ",
+        billing_address: "12 Hill Road, Riverside", item_name: "Tea Towel", quantity: "3", unit_price: "8.99", tax_percent: "" },
+      existing_contacts: [{ contact_id: "C-2001", contact_name: "Lead B", email: "lead.b@example.com" }],
+      existing_invoice_refs: ["ORD-0999"]
+    },
+    expect: {
+      status: "ok",
+      contact: { action: "update", contact_id: "C-2001", contact_name: "Lead B", email: "lead.b@example.com", billing_address: "12 Hill Road, Riverside" },
+      invoice: { action: "create", reference_number: "ORD-1002", date: "2026-12-02",
+        line_items: [{ name: "Tea Towel", quantity: 3, rate: 8.99, tax_percentage: 0 }], sub_total: 26.97, tax_total: 0, total: 26.97 },
+      sheet_note: "Synced to Zoho Books"
+    }
+  },
+  {
+    input: {
+      row: { order_id: "ORD-1003", order_date: "03/12/2026", customer_name: "Lead C", customer_email: "",
+        billing_address: "", item_name: "Gift Card", quantity: "0", unit_price: "25", tax_percent: "15" },
+      existing_contacts: [], existing_invoice_refs: []
+    },
+    expect: {
+      status: "error",
+      errors: ["order_date must be YYYY-MM-DD", "customer_email is missing", "quantity must be a number above 0"],
+      sheet_note: "Not sent: order_date must be YYYY-MM-DD; customer_email is missing; quantity must be a number above 0"
+    }
+  },
+  {
+    input: {
+      row: { order_id: "ORD-1001", order_date: "2026-12-01", customer_name: "Northwind Clinic", customer_email: "northwind@example.com",
+        billing_address: "4 Quay Lane, Harbourtown", item_name: "Ceramic Mug", quantity: "4", unit_price: "12.50", tax_percent: "15" },
+      existing_contacts: [{ contact_id: "C-2002", contact_name: "Northwind Clinic", email: "northwind@example.com" }],
+      existing_invoice_refs: ["ORD-1001"]
+    },
+    expect: { status: "skipped", reason: "Invoice ORD-1001 already exists in Zoho Books", sheet_note: "Skipped: duplicate order" }
+  }
+];
+
+(function () {
+  var fields = ["order_id", "order_date", "customer_name", "customer_email", "billing_address", "item_name", "quantity", "unit_price", "tax_percent"];
+  function $(id) { return document.getElementById(id); }
+  function esc(s) { return String(s).replace(/[&<>"]/g, function (c) { return { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]; }); }
+  function money(n) { return Number(n).toFixed(2); }
+
+  function load(i) {
+    var inp = window.SAMPLE_TESTS[i].input;
+    fields.forEach(function (f) { $(f).value = inp.row[f]; });
+    $("contacts").value = JSON.stringify(inp.existing_contacts, null, 1);
+    $("refs").value = inp.existing_invoice_refs.join(", ");
+    run();
+  }
+
+  function rows(obj) {
+    return Object.keys(obj).map(function (k) {
+      return "<tr><th>" + esc(k) + "</th><td>" + esc(obj[k] === null ? "(new, assigned by Zoho)" : obj[k]) + "</td></tr>";
+    }).join("");
+  }
+
+  function run() {
+    var row = {};
+    fields.forEach(function (f) { row[f] = $(f).value; });
+    var contacts;
+    try { contacts = JSON.parse($("contacts").value || "[]"); }
+    catch (e) { $("result").innerHTML = '<span class="badge error">Contacts box is not valid JSON</span>'; return; }
+    var refs = $("refs").value.split(",").map(function (s) { return s.trim(); }).filter(Boolean);
+    var out = window.sampleLogic({ row: row, existing_contacts: contacts, existing_invoice_refs: refs });
+    var h = "";
+    if (out.status === "error") {
+      h += '<span class="badge error">Stopped: row not sent to Zoho Books</span>';
+      h += '<ul class="errs">' + out.errors.map(function (e) { return "<li>" + esc(e) + "</li>"; }).join("") + "</ul>";
+    } else if (out.status === "skipped") {
+      h += '<span class="badge skipped">Skipped</span><p>' + esc(out.reason) + ". Nothing is created twice.</p>";
+    } else {
+      var c = out.contact, inv = out.invoice, li = inv.line_items[0];
+      h += '<span class="badge ok">Sent to Zoho Books</span>';
+      h += "<p><strong>Contact: " + (c.action === "create" ? "create new customer" : "update existing customer " + esc(c.contact_id)) + "</strong></p>";
+      h += "<table>" + rows({ contact_name: c.contact_name, email: c.email, billing_address: c.billing_address || "(blank)" }) + "</table>";
+      h += "<p><strong>Invoice: create " + esc(inv.reference_number) + "</strong></p>";
+      h += "<table>" + rows({ reference_number: inv.reference_number, date: inv.date,
+        line_item: li.name + " × " + li.quantity + " @ " + money(li.rate),
+        tax: li.tax_percentage + "%", sub_total: money(inv.sub_total), tax_total: money(inv.tax_total), total: money(inv.total) }) + "</table>";
+    }
+    h += "<p><strong>Status written back to the sheet:</strong> " + esc(out.sheet_note) + "</p>";
+    h += "<details><summary>Raw output</summary><pre>" + esc(JSON.stringify(out, null, 2)) + "</pre></details>";
+    $("result").innerHTML = h;
+  }
+
+  Array.prototype.forEach.call(document.querySelectorAll(".preset"), function (b) {
+    b.addEventListener("click", function () { load(Number(b.getAttribute("data-p"))); });
+  });
+  $("run").addEventListener("click", run);
+  load(0);
+})();
+</script>
+<!-- factory-selftest --><script>/* factory-selftest: runs the sample's own checks in the browser. The checker reads #selftest. */
+(function () {
+  var errors = [];
+  window.addEventListener('error', function (e) { errors.push(String(e.message || e)); });
+  function eq(a, b) { return JSON.stringify(a) === JSON.stringify(b); }
+  window.addEventListener('load', async function () {
+    var box = document.createElement('div');
+    box.id = 'selftest';
+    var tests = window.SAMPLE_TESTS || [], fn = window.sampleLogic, pass = 0, notes = [];
+    if (typeof fn !== 'function' || !tests.length) {
+      box.dataset.result = 'fail';
+      box.textContent = 'Self-test: the page has no sampleLogic or SAMPLE_TESTS';
+    } else {
+      for (var i = 0; i < tests.length; i++) {
+        var t = tests[i];
+        try {
+          var got = await fn(t.input);
+          if (eq(got, t.expect)) pass++;
+          else notes.push('check ' + (i + 1) + ': expected ' + JSON.stringify(t.expect) + ', got ' + JSON.stringify(got));
+        } catch (e) { notes.push('check ' + (i + 1) + ' threw: ' + e.message); }
+      }
+      box.dataset.result = (pass === tests.length && !errors.length) ? 'pass' : 'fail';
+      box.textContent = 'Self-test: ' + pass + ' of ' + tests.length + ' checks passed on the sample data'
+        + (notes.length ? ' (' + notes.join('; ') + ')' : '') + (errors.length ? ' Page errors: ' + errors.join('; ') : '');
+    }
+    box.style.cssText = 'font:12px/1.4 system-ui,sans-serif;color:#667;max-width:760px;margin:32px auto 16px;padding:10px 14px;border-top:1px solid #e3e3ea';
+    document.body.appendChild(box);
+  });
+})();
+</script></body>
+</html>
