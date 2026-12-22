@@ -1,0 +1,355 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>AI receptionist: emergency transfer, booking and owner summary</title>
+<style>
+  :root { --accent: #0f766e; --ink: #1f2937; --muted: #6b7280; --line: #e5e7eb; --bg: #f9fafb; }
+  * { box-sizing: border-box; }
+  body { margin: 0; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif; color: var(--ink); background: var(--bg); line-height: 1.5; }
+  main { max-width: 760px; margin: 0 auto; padding: 32px 20px 48px; }
+  h1 { font-size: 1.6rem; margin: 0 0 6px; }
+  .sub { color: var(--muted); margin: 0 0 28px; }
+  h2 { font-size: 1.1rem; margin: 28px 0 12px; }
+  .card { background: #fff; border: 1px solid var(--line); border-radius: 10px; padding: 20px; margin-bottom: 18px; }
+  label { display: block; font-size: .9rem; font-weight: 600; margin: 12px 0 4px; }
+  input[type=text], select, textarea { width: 100%; padding: 9px 10px; border: 1px solid #d1d5db; border-radius: 6px; font: inherit; background: #fff; }
+  textarea { min-height: 64px; resize: vertical; }
+  .row { display: grid; grid-template-columns: 1fr 1fr; gap: 0 16px; }
+  @media (max-width: 560px) { .row { grid-template-columns: 1fr; } }
+  .checks label { display: flex; gap: 8px; align-items: center; font-weight: 400; margin: 6px 0; }
+  button { margin-top: 18px; background: var(--accent); color: #fff; border: 0; border-radius: 6px; padding: 11px 22px; font: inherit; font-weight: 600; cursor: pointer; }
+  button:hover { filter: brightness(1.08); }
+  .scen { display: flex; gap: 8px; flex-wrap: wrap; }
+  .scen button { margin: 0; background: #fff; color: var(--accent); border: 1px solid var(--accent); padding: 7px 12px; font-weight: 500; }
+  .msg { padding: 8px 12px; border-radius: 8px; margin: 6px 0; max-width: 88%; }
+  .msg.ai { background: #ecfdf5; }
+  .msg.caller { background: #f3f4f6; margin-left: auto; }
+  .who { font-size: .75rem; color: var(--muted); display: block; }
+  .tag { display: inline-block; padding: 2px 10px; border-radius: 999px; font-size: .8rem; font-weight: 700; color: #fff; background: var(--accent); }
+  .tag.em { background: #b91c1c; }
+  table { width: 100%; border-collapse: collapse; font-size: .92rem; }
+  td { padding: 6px 4px; border-bottom: 1px solid var(--line); vertical-align: top; }
+  td:first-child { color: var(--muted); width: 34%; }
+  .sms { background: #f3f4f6; border-radius: 8px; padding: 12px; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: .85rem; white-space: pre-wrap; }
+  ol li { margin-bottom: 6px; }
+  footer { margin-top: 40px; color: var(--muted); font-size: .85rem; text-align: center; }
+</style>
+</head>
+<body>
+<main>
+  <h1>AI receptionist: answer the call, route emergencies to on-call, book the job, text the owner</h1>
+  <p class="sub">A working sample on made-up data. The real build connects to Retell or Vapi, Twilio, Make, and Jobber, Housecall Pro or ServiceTitan.</p>
+
+  <div class="card">
+    <strong>Pick a caller scenario</strong>
+    <div class="scen" style="margin-top:10px">
+      <button type="button" data-s="0">Burst pipe (emergency)</button>
+      <button type="button" data-s="1">Routine, Spanish, asks price</button>
+      <button type="button" data-s="2">Gas smell, nobody picks up</button>
+      <button type="button" data-s="3">Missing address</button>
+    </div>
+
+    <div class="row">
+      <div><label for="business">Client business</label><input type="text" id="business"></div>
+      <div><label for="software">Job software</label>
+        <select id="software"><option>Jobber</option><option>Housecall Pro</option><option>ServiceTitan</option></select></div>
+      <div><label for="language">Caller language</label>
+        <select id="language"><option value="en">English</option><option value="es">Spanish</option></select></div>
+      <div><label for="name">Caller name</label><input type="text" id="name"></div>
+    </div>
+    <label for="address">Service address</label><input type="text" id="address">
+    <label for="problem">What the caller says</label><textarea id="problem"></textarea>
+    <div class="row">
+      <div class="checks"><label style="font-weight:600">On-call rota (tried in order)</label>
+        <label><input type="checkbox" id="techA"> Tech A picks up</label>
+        <label><input type="checkbox" id="techB"> Tech B picks up</label>
+      </div>
+      <div><label for="slots">Open slots in the job software (one per line)</label><textarea id="slots"></textarea></div>
+    </div>
+    <button type="button" id="run">Run the call</button>
+  </div>
+
+  <div id="out"></div>
+
+  <h2>How the real build works</h2>
+  <ol>
+    <li>The Twilio number forwards to a Retell or Vapi agent that speaks English and Spanish and only answers from the client's own info sheet. It never quotes prices.</li>
+    <li>The agent collects name, address, problem and urgency, then calls a Make webhook with the details.</li>
+    <li>Emergencies trigger a live transfer down the on-call rota. If nobody answers, Make books the first emergency slot and alerts the owner.</li>
+    <li>Routine jobs are booked straight into Jobber, Housecall Pro or ServiceTitan through their APIs.</li>
+    <li>The call summary goes to the owner by text and email, gets logged to the software or a Google Sheet, and is posted to the agency webhook.</li>
+  </ol>
+
+  <footer>Sample by Merchient</footer>
+</main>
+
+<script>
+(function () {
+  var LINES = {
+    en: {
+      greet: "Thanks for calling {biz}. How can I help?",
+      askName: "Can I get your name, please?",
+      askAddr: "What is the service address?",
+      callback: "I'll pass this to the team and they will call you back.",
+      price: "I can't quote prices by phone. The technician confirms the price on site.",
+      gas: "For your safety, leave the building and call emergency services from outside.",
+      urgent: "That sounds urgent. Connecting you to the on-call technician now.",
+      transfer: "Transferring you to {tech}.",
+      fallback: "No one picked up, so I booked the first emergency slot: {slot}. The owner has been alerted.",
+      booked: "You're booked for {slot}. You'll get a text to confirm."
+    },
+    es: {
+      greet: "Gracias por llamar a {biz}. ¿En qué le puedo ayudar?",
+      askName: "¿Me da su nombre, por favor?",
+      askAddr: "¿Cuál es la dirección del servicio?",
+      callback: "Le paso esto al equipo y le devolverán la llamada.",
+      price: "No puedo dar precios por teléfono. El técnico confirma el precio en el sitio.",
+      gas: "Por su seguridad, salga del edificio y llame a emergencias desde afuera.",
+      urgent: "Eso suena urgente. Le comunico con el técnico de guardia ahora.",
+      transfer: "Le transfiero con {tech}.",
+      fallback: "Nadie contestó, así que reservé el primer horario de emergencia: {slot}. Ya avisamos al dueño.",
+      booked: "Queda reservado para {slot}. Recibirá un mensaje de texto para confirmar."
+    }
+  };
+  var EMERGENCY = ["burst", "flood", "smell gas", "gas smell", "gas leak", "no heat", "sewage", "sparking", "water everywhere", "olor a gas", "fuga de gas", "inundad", "sin calefacción", "reventó"];
+  var GAS = ["smell gas", "gas smell", "gas leak", "olor a gas", "fuga de gas"];
+  var PRICE = ["how much", "price", "cost", "cuánto", "precio"];
+
+  function has(text, list) {
+    for (var i = 0; i < list.length; i++) if (text.indexOf(list[i]) !== -1) return true;
+    return false;
+  }
+  function fill(s, vars) {
+    return s.replace(/\{(\w+)\}/g, function (_, k) { return vars[k]; });
+  }
+
+  window.sampleLogic = function (input) {
+    var L = LINES[input.language === "es" ? "es" : "en"];
+    var name = (input.name || "").trim();
+    var address = (input.address || "").trim();
+    var problem = (input.problem || "").trim();
+    var low = problem.toLowerCase();
+    var software = input.software;
+    var slots = input.slots || [];
+    var onCall = input.onCall || [];
+    var emergency = has(low, EMERGENCY);
+    var urgency = emergency ? "emergency" : "routine";
+    var t = [
+      { who: "AI", text: fill(L.greet, { biz: input.business }) },
+      { who: "Caller", text: problem }
+    ];
+    var route, booking = null, outcome;
+
+    function book(priority, slot) {
+      return { software: software, customer: name, address: address, problem: problem,
+               priority: priority, slot: slot, language: input.language === "es" ? "es" : "en" };
+    }
+
+    if (!name || !address) {
+      if (!name) t.push({ who: "AI", text: L.askName });
+      if (!address) t.push({ who: "AI", text: L.askAddr });
+      t.push({ who: "AI", text: L.callback });
+      route = { action: "callback", to: "owner", attempts: [] };
+      outcome = "Missing details. Call back needed.";
+    } else {
+      if (has(low, PRICE)) t.push({ who: "AI", text: L.price });
+      if (emergency) {
+        if (has(low, GAS)) t.push({ who: "AI", text: L.gas });
+        t.push({ who: "AI", text: L.urgent });
+        var attempts = [], picked = null;
+        for (var i = 0; i < onCall.length; i++) {
+          var ok = !!onCall[i].answers;
+          attempts.push({ tech: onCall[i].tech, result: ok ? "answered" : "no answer" });
+          if (ok) { picked = onCall[i].tech; break; }
+        }
+        if (picked) {
+          t.push({ who: "AI", text: fill(L.transfer, { tech: picked }) });
+          route = { action: "live_transfer", to: picked, attempts: attempts };
+          booking = book("Emergency", "Dispatched now");
+          outcome = "Transferred live to " + picked + ". Logged in " + software + ".";
+        } else if (slots.length) {
+          t.push({ who: "AI", text: fill(L.fallback, { slot: slots[0] }) });
+          route = { action: "fallback_booking", to: "owner", attempts: attempts };
+          booking = book("Emergency", slots[0]);
+          outcome = "On-call did not answer (" + attempts.map(function (a) { return a.tech; }).join(", ") +
+                    "). Booked " + slots[0] + " in " + software + ".";
+        } else {
+          t.push({ who: "AI", text: L.callback });
+          route = { action: "callback", to: "owner", attempts: attempts };
+          outcome = "No open slots. Call back needed.";
+        }
+      } else if (slots.length) {
+        t.push({ who: "AI", text: fill(L.booked, { slot: slots[0] }) });
+        route = { action: "book", to: null, attempts: [] };
+        booking = book("Routine", slots[0]);
+        outcome = "Booked " + slots[0] + " in " + software + ".";
+      } else {
+        t.push({ who: "AI", text: L.callback });
+        route = { action: "callback", to: "owner", attempts: [] };
+        outcome = "No open slots. Call back needed.";
+      }
+    }
+
+    var summary = urgency.toUpperCase() + " | " + (name || "No name") + " | " + (address || "No address") +
+                  " | " + problem + " | " + outcome;
+    return { urgency: urgency, transcript: t, route: route, booking: booking, ownerSummary: summary };
+  };
+
+  var BIZ = "Northwind Heating & Plumbing";
+  var AB = function (a, b) { return [{ tech: "Tech A", answers: a }, { tech: "Tech B", answers: b }]; };
+
+  window.SAMPLE_TESTS = [
+    {
+      input: { business: BIZ, software: "Jobber", language: "en", name: "Lead A", address: "12 Oak Lane",
+               problem: "Pipe burst in the basement, water everywhere", onCall: AB(false, true),
+               slots: ["Tue 8:00 AM", "Tue 1:00 PM"] },
+      expect: {
+        urgency: "emergency",
+        transcript: [
+          { who: "AI", text: "Thanks for calling Northwind Heating & Plumbing. How can I help?" },
+          { who: "Caller", text: "Pipe burst in the basement, water everywhere" },
+          { who: "AI", text: "That sounds urgent. Connecting you to the on-call technician now." },
+          { who: "AI", text: "Transferring you to Tech B." }
+        ],
+        route: { action: "live_transfer", to: "Tech B", attempts: [{ tech: "Tech A", result: "no answer" }, { tech: "Tech B", result: "answered" }] },
+        booking: { software: "Jobber", customer: "Lead A", address: "12 Oak Lane", problem: "Pipe burst in the basement, water everywhere",
+                   priority: "Emergency", slot: "Dispatched now", language: "en" },
+        ownerSummary: "EMERGENCY | Lead A | 12 Oak Lane | Pipe burst in the basement, water everywhere | Transferred live to Tech B. Logged in Jobber."
+      }
+    },
+    {
+      input: { business: BIZ, software: "Housecall Pro", language: "es", name: "Cliente B", address: "48 Pine Street",
+               problem: "El calentador hace ruido, ¿cuánto cuesta revisarlo?", onCall: AB(true, true),
+               slots: ["Wed 9:00 AM"] },
+      expect: {
+        urgency: "routine",
+        transcript: [
+          { who: "AI", text: "Gracias por llamar a Northwind Heating & Plumbing. ¿En qué le puedo ayudar?" },
+          { who: "Caller", text: "El calentador hace ruido, ¿cuánto cuesta revisarlo?" },
+          { who: "AI", text: "No puedo dar precios por teléfono. El técnico confirma el precio en el sitio." },
+          { who: "AI", text: "Queda reservado para Wed 9:00 AM. Recibirá un mensaje de texto para confirmar." }
+        ],
+        route: { action: "book", to: null, attempts: [] },
+        booking: { software: "Housecall Pro", customer: "Cliente B", address: "48 Pine Street", problem: "El calentador hace ruido, ¿cuánto cuesta revisarlo?",
+                   priority: "Routine", slot: "Wed 9:00 AM", language: "es" },
+        ownerSummary: "ROUTINE | Cliente B | 48 Pine Street | El calentador hace ruido, ¿cuánto cuesta revisarlo? | Booked Wed 9:00 AM in Housecall Pro."
+      }
+    },
+    {
+      input: { business: BIZ, software: "ServiceTitan", language: "en", name: "Lead C", address: "7 Elm Court",
+               problem: "I smell gas near the furnace", onCall: AB(false, false),
+               slots: ["Today 6:00 PM", "Tomorrow 8:00 AM"] },
+      expect: {
+        urgency: "emergency",
+        transcript: [
+          { who: "AI", text: "Thanks for calling Northwind Heating & Plumbing. How can I help?" },
+          { who: "Caller", text: "I smell gas near the furnace" },
+          { who: "AI", text: "For your safety, leave the building and call emergency services from outside." },
+          { who: "AI", text: "That sounds urgent. Connecting you to the on-call technician now." },
+          { who: "AI", text: "No one picked up, so I booked the first emergency slot: Today 6:00 PM. The owner has been alerted." }
+        ],
+        route: { action: "fallback_booking", to: "owner", attempts: [{ tech: "Tech A", result: "no answer" }, { tech: "Tech B", result: "no answer" }] },
+        booking: { software: "ServiceTitan", customer: "Lead C", address: "7 Elm Court", problem: "I smell gas near the furnace",
+                   priority: "Emergency", slot: "Today 6:00 PM", language: "en" },
+        ownerSummary: "EMERGENCY | Lead C | 7 Elm Court | I smell gas near the furnace | On-call did not answer (Tech A, Tech B). Booked Today 6:00 PM in ServiceTitan."
+      }
+    },
+    {
+      input: { business: BIZ, software: "Jobber", language: "en", name: "Lead D", address: "",
+               problem: "AC tune-up please", onCall: [], slots: ["Thu 10:00 AM"] },
+      expect: {
+        urgency: "routine",
+        transcript: [
+          { who: "AI", text: "Thanks for calling Northwind Heating & Plumbing. How can I help?" },
+          { who: "Caller", text: "AC tune-up please" },
+          { who: "AI", text: "What is the service address?" },
+          { who: "AI", text: "I'll pass this to the team and they will call you back." }
+        ],
+        route: { action: "callback", to: "owner", attempts: [] },
+        booking: null,
+        ownerSummary: "ROUTINE | Lead D | No address | AC tune-up please | Missing details. Call back needed."
+      }
+    }
+  ];
+
+  function $(id) { return document.getElementById(id); }
+  function esc(s) { return String(s).replace(/[&<>"]/g, function (c) { return { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]; }); }
+
+  function load(i) {
+    var s = window.SAMPLE_TESTS[i].input;
+    $("business").value = s.business; $("software").value = s.software; $("language").value = s.language;
+    $("name").value = s.name; $("address").value = s.address; $("problem").value = s.problem;
+    var a = s.onCall[0], b = s.onCall[1];
+    $("techA").checked = !!(a && a.answers); $("techB").checked = !!(b && b.answers);
+    $("slots").value = s.slots.join("\n");
+    run();
+  }
+
+  function run() {
+    var input = {
+      business: $("business").value, software: $("software").value, language: $("language").value,
+      name: $("name").value, address: $("address").value, problem: $("problem").value,
+      onCall: AB($("techA").checked, $("techB").checked),
+      slots: $("slots").value.split("\n").map(function (x) { return x.trim(); }).filter(Boolean)
+    };
+    var r = window.sampleLogic(input);
+    var h = '<div class="card"><h2 style="margin-top:0">Call transcript <span class="tag ' + (r.urgency === "emergency" ? "em" : "") + '">' + r.urgency + '</span></h2>';
+    r.transcript.forEach(function (m) {
+      h += '<div class="msg ' + (m.who === "AI" ? "ai" : "caller") + '"><span class="who">' + (m.who === "AI" ? "AI receptionist" : "Caller") + '</span>' + esc(m.text) + '</div>';
+    });
+    h += '</div><div class="card"><h2 style="margin-top:0">Routing decision</h2><table>';
+    h += '<tr><td>Action</td><td><strong>' + esc(r.route.action.replace(/_/g, " ")) + '</strong></td></tr>';
+    h += '<tr><td>Sent to</td><td>' + esc(r.route.to || "booked directly") + '</td></tr>';
+    h += '<tr><td>On-call attempts</td><td>' + (r.route.attempts.length ? r.route.attempts.map(function (a) { return esc(a.tech + ": " + a.result); }).join("<br>") : "none") + '</td></tr>';
+    h += '</table></div><div class="card"><h2 style="margin-top:0">Booking record</h2>';
+    if (r.booking) {
+      h += '<table>';
+      Object.keys(r.booking).forEach(function (k) { h += '<tr><td>' + esc(k) + '</td><td>' + esc(r.booking[k]) + '</td></tr>'; });
+      h += '</table>';
+    } else h += '<p style="margin:0;color:#6b7280">No job created. Added to the call-back list for the owner.</p>';
+    h += '</div><div class="card"><h2 style="margin-top:0">Owner summary text</h2><div class="sms">' + esc(r.ownerSummary) + '</div></div>';
+    $("out").innerHTML = h;
+  }
+
+  document.addEventListener("DOMContentLoaded", function () {
+    Array.prototype.forEach.call(document.querySelectorAll(".scen button"), function (b) {
+      b.addEventListener("click", function () { load(+b.getAttribute("data-s")); });
+    });
+    $("run").addEventListener("click", run);
+    load(0);
+  });
+})();
+</script>
+<!-- factory-selftest --><script>/* factory-selftest: runs the sample's own checks in the browser. The checker reads #selftest. */
+(function () {
+  var errors = [];
+  window.addEventListener('error', function (e) { errors.push(String(e.message || e)); });
+  function eq(a, b) { return JSON.stringify(a) === JSON.stringify(b); }
+  window.addEventListener('load', async function () {
+    var box = document.createElement('div');
+    box.id = 'selftest';
+    var tests = window.SAMPLE_TESTS || [], fn = window.sampleLogic, pass = 0, notes = [];
+    if (typeof fn !== 'function' || !tests.length) {
+      box.dataset.result = 'fail';
+      box.textContent = 'Self-test: the page has no sampleLogic or SAMPLE_TESTS';
+    } else {
+      for (var i = 0; i < tests.length; i++) {
+        var t = tests[i];
+        try {
+          var got = await fn(t.input);
+          if (eq(got, t.expect)) pass++;
+          else notes.push('check ' + (i + 1) + ': expected ' + JSON.stringify(t.expect) + ', got ' + JSON.stringify(got));
+        } catch (e) { notes.push('check ' + (i + 1) + ' threw: ' + e.message); }
+      }
+      box.dataset.result = (pass === tests.length && !errors.length) ? 'pass' : 'fail';
+      box.textContent = 'Self-test: ' + pass + ' of ' + tests.length + ' checks passed on the sample data'
+        + (notes.length ? ' (' + notes.join('; ') + ')' : '') + (errors.length ? ' Page errors: ' + errors.join('; ') : '');
+    }
+    box.style.cssText = 'font:12px/1.4 system-ui,sans-serif;color:#667;max-width:760px;margin:32px auto 16px;padding:10px 14px;border-top:1px solid #e3e3ea';
+    document.body.appendChild(box);
+  });
+})();
+</script></body>
+</html>
