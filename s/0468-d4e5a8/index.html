@@ -1,0 +1,429 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>QR delivery check for concrete blocks</title>
+<style>
+  :root { --accent: #1f6f5c; --line: #dde3e1; --muted: #5d6b67; --bg: #f6f8f7; }
+  * { box-sizing: border-box; }
+  body { margin: 0; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif; color: #1d2624; background: var(--bg); line-height: 1.5; }
+  main { max-width: 760px; margin: 0 auto; padding: 32px 20px 48px; }
+  h1 { font-size: 1.6rem; margin: 0 0 6px; }
+  h2 { font-size: 1.1rem; margin: 0 0 12px; }
+  .lead { color: var(--muted); margin: 0 0 28px; }
+  .card { background: #fff; border: 1px solid var(--line); border-radius: 12px; padding: 20px; margin-bottom: 22px; }
+  .grid { display: grid; grid-template-columns: 1fr 1fr; gap: 12px 16px; }
+  label { display: block; font-size: .85rem; color: var(--muted); margin-bottom: 4px; }
+  input, select, textarea { width: 100%; font: inherit; padding: 8px 10px; border: 1px solid var(--line); border-radius: 8px; background: #fff; }
+  textarea { min-height: 60px; resize: vertical; }
+  button { font: inherit; border: 0; border-radius: 8px; padding: 10px 18px; cursor: pointer; background: var(--accent); color: #fff; }
+  button.ghost { background: #fff; color: var(--accent); border: 1px solid var(--accent); padding: 6px 12px; font-size: .9rem; }
+  .row-btns { display: flex; gap: 8px; margin-top: 10px; flex-wrap: wrap; }
+  .qrwrap { display: flex; gap: 20px; align-items: flex-start; flex-wrap: wrap; }
+  #qr svg { width: 180px; height: 180px; display: block; border: 1px solid var(--line); border-radius: 8px; }
+  .url { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: .8rem; word-break: break-all; color: var(--muted); }
+  .phone { max-width: 340px; border: 8px solid #1d2624; border-radius: 26px; padding: 18px 16px; background: #fff; }
+  .phone h3 { margin: 0 0 10px; font-size: 1.05rem; }
+  dl { margin: 0; display: grid; grid-template-columns: auto 1fr; gap: 4px 12px; font-size: .92rem; }
+  dt { color: var(--muted); }
+  dd { margin: 0; }
+  .choice { display: flex; gap: 8px; margin: 14px 0 10px; }
+  .choice label { flex: 1; text-align: center; border: 1px solid var(--line); border-radius: 8px; padding: 8px; cursor: pointer; color: #1d2624; margin: 0; }
+  .choice input { width: auto; margin-right: 4px; }
+  .errors { color: #a3361f; font-size: .9rem; margin: 10px 0 0; padding-left: 18px; }
+  table { width: 100%; border-collapse: collapse; font-size: .88rem; }
+  th, td { text-align: left; padding: 8px 6px; border-bottom: 1px solid var(--line); vertical-align: top; }
+  th { color: var(--muted); font-weight: 600; }
+  tr.click { cursor: pointer; }
+  tr.click:hover td { background: #f0f5f3; }
+  .pill { display: inline-block; padding: 1px 8px; border-radius: 99px; font-size: .8rem; }
+  .ok { background: #dff1ea; color: #1f6f5c; } .bad { background: #fbe3dc; color: #a3361f; } .wait { background: #eef0f0; color: #5d6b67; }
+  .detail td { background: #fafbfb; color: var(--muted); }
+  pre { background: #f3f5f4; padding: 12px; border-radius: 8px; overflow: auto; font-size: .8rem; margin: 12px 0 0; }
+  ol li { margin-bottom: 6px; }
+  footer { text-align: center; color: var(--muted); font-size: .85rem; margin-top: 30px; }
+  @media (max-width: 560px) { .grid { grid-template-columns: 1fr; } }
+  @media print { body * { visibility: hidden; } #qrPrint, #qrPrint * { visibility: visible; } #qrPrint { position: absolute; top: 0; left: 0; } }
+</style>
+</head>
+<body>
+<main>
+  <h1>QR code for each concrete block, with a landing page to approve or reject the delivery</h1>
+  <p class="lead">A working sample on made-up data. The real build connects to your customer's PowerApps app and SharePoint lists.</p>
+
+  <section class="card">
+    <h2>1. Block details (a row in the production list)</h2>
+    <div class="grid">
+      <div><label for="id">Block ID</label><input id="id" value="CB-24117"></div>
+      <div><label for="pname">Production name</label><input id="pname" value="Hollow Block 20cm"></div>
+      <div><label for="ptime">Production time</label><input id="ptime" value="2026-12-20 08:15"></div>
+      <div><label for="idate">Issuance date</label><input id="idate" value="2026-12-20"></div>
+      <div><label for="price">Price</label><input id="price" value="42.5"></div>
+      <div><label for="ship">Ship date</label><input id="ship" value="2026-12-22"></div>
+    </div>
+    <div class="row-btns"><button id="gen">Generate QR</button></div>
+  </section>
+
+  <section class="card">
+    <h2>2. QR code shown on the dashboard row</h2>
+    <div class="qrwrap">
+      <div id="qrPrint"><div id="qr"></div></div>
+      <div style="flex:1;min-width:200px">
+        <div class="url" id="qrUrl"></div>
+        <div class="row-btns">
+          <button class="ghost" id="dl">Download SVG</button>
+          <button class="ghost" id="pr">Print label</button>
+        </div>
+        <p class="url" style="margin-top:12px">This is a real QR code. Scanning it opens the landing page link for this block (example.com stand-in).</p>
+      </div>
+    </div>
+  </section>
+
+  <section class="card">
+    <h2>3. Landing page the last-point staff sees after scanning</h2>
+    <div class="phone">
+      <h3 id="lpTitle">–</h3>
+      <dl id="lpFields"></dl>
+      <div class="choice">
+        <label><input type="radio" name="dec" value="approved" checked>Approve</label>
+        <label><input type="radio" name="dec" value="rejected">Not approved</label>
+      </div>
+      <label for="note">Note (needed if not approved)</label>
+      <textarea id="note" placeholder="e.g. Corner broken during unloading"></textarea>
+      <label for="photo" style="margin-top:8px">Photo of the problem</label>
+      <input id="photo" type="file" accept="image/*" capture="environment">
+      <label for="staff" style="margin-top:8px">Checked by</label>
+      <input id="staff" value="Gate Staff A">
+      <div class="row-btns"><button id="run">Run – finish the process</button></div>
+      <ul class="errors" id="errs"></ul>
+    </div>
+  </section>
+
+  <section class="card">
+    <h2>4. Delivery checks list on the SharePoint dashboard</h2>
+    <p class="url" style="margin-top:-6px">Click a row to see the delivery details.</p>
+    <table>
+      <thead><tr><th>Block</th><th>Product</th><th>Status</th><th>Checked</th></tr></thead>
+      <tbody id="rows"></tbody>
+    </table>
+    <pre id="out"></pre>
+  </section>
+
+  <section class="card">
+    <h2>How the real build works</h2>
+    <ol>
+      <li>A small Python endpoint on the customer's server makes a QR (PNG/SVG) for each new block row in the SharePoint list and saves it back to the row.</li>
+      <li>The PowerApps dashboard shows the QR in that row with Print and Download buttons.</li>
+      <li>The QR holds a landing link with the block ID; the page reads the block details from SharePoint (Power Automate or Graph API).</li>
+      <li>Staff approve, or reject with a note and a photo; the photo is attached and a new row lands in the Delivery Checks list.</li>
+      <li>Dashboard users click that row in PowerApps to see the full delivery details.</li>
+    </ol>
+  </section>
+
+  <footer>Sample by Merchient</footer>
+</main>
+
+<script>
+/* ---------- The logic under test ---------- */
+window.sampleLogic = function (input) {
+  input = input || {};
+  var b = input.block || {};
+  var need = [["id", "Block ID"], ["productionName", "Production name"], ["productionTime", "Production time"],
+              ["issuanceDate", "Issuance date"], ["price", "Price"], ["shipDate", "Ship date"]];
+  var errors = [];
+  need.forEach(function (n) {
+    if (b[n[0]] === undefined || String(b[n[0]]).trim() === "") errors.push("Missing " + n[1]);
+  });
+  if (errors.length) return { ok: false, errors: errors };
+  var price = Number(String(b.price).trim());
+  if (isNaN(price)) return { ok: false, errors: ["Price must be a number"] };
+
+  var id = String(b.id).trim();
+  var qrUrl = "https://deliveries.example.com/landing?id=" + encodeURIComponent(id);
+  var landing = {
+    "Production name": String(b.productionName).trim(),
+    "Production time": String(b.productionTime).trim(),
+    "Issuance date": String(b.issuanceDate).trim(),
+    "Price": price.toFixed(2),
+    "Ship date": String(b.shipDate).trim()
+  };
+
+  var decision = input.decision;
+  var note = String(input.note || "").trim();
+  var photo = String(input.photo || "").trim();
+  if (decision === "rejected") {
+    if (!note) errors.push("Add a note saying what is wrong");
+    if (!photo) errors.push("Add a photo of the problem before finishing");
+    if (errors.length) return { ok: false, errors: errors };
+  }
+  var row;
+  if (decision === "approved" || decision === "rejected") {
+    row = {
+      Title: id,
+      ProductionName: landing["Production name"],
+      Status: decision === "approved" ? "Approved" : "Not approved",
+      Note: note,
+      Photo: photo,
+      CheckedBy: String(input.staff || "").trim(),
+      CheckedAt: String(input.checkedAt || "").trim()
+    };
+  } else {
+    row = { Title: id, ProductionName: landing["Production name"], Status: "Pending scan",
+            Note: "", Photo: "", CheckedBy: "", CheckedAt: "" };
+  }
+  return { ok: true, qrUrl: qrUrl, landing: landing, row: row };
+};
+
+window.SAMPLE_TESTS = [
+  {
+    input: { block: { id: "CB-24117", productionName: "Hollow Block 20cm", productionTime: "2026-12-20 08:15", issuanceDate: "2026-12-20", price: "42.5", shipDate: "2026-12-22" },
+             decision: "approved", note: "", photo: "", staff: "Gate Staff A", checkedAt: "2026-12-23 10:05" },
+    expect: { ok: true, qrUrl: "https://deliveries.example.com/landing?id=CB-24117",
+              landing: { "Production name": "Hollow Block 20cm", "Production time": "2026-12-20 08:15", "Issuance date": "2026-12-20", "Price": "42.50", "Ship date": "2026-12-22" },
+              row: { Title: "CB-24117", ProductionName: "Hollow Block 20cm", Status: "Approved", Note: "", Photo: "", CheckedBy: "Gate Staff A", CheckedAt: "2026-12-23 10:05" } }
+  },
+  {
+    input: { block: { id: "CB-24118", productionName: "Solid Block 15cm", productionTime: "2026-12-20 09:40", issuanceDate: "2026-12-21", price: 38, shipDate: "2026-12-22" },
+             decision: "rejected", note: " Corner broken ", photo: "cb-24118.jpg", staff: "Gate Staff B", checkedAt: "2026-12-23 11:20" },
+    expect: { ok: true, qrUrl: "https://deliveries.example.com/landing?id=CB-24118",
+              landing: { "Production name": "Solid Block 15cm", "Production time": "2026-12-20 09:40", "Issuance date": "2026-12-21", "Price": "38.00", "Ship date": "2026-12-22" },
+              row: { Title: "CB-24118", ProductionName: "Solid Block 15cm", Status: "Not approved", Note: "Corner broken", Photo: "cb-24118.jpg", CheckedBy: "Gate Staff B", CheckedAt: "2026-12-23 11:20" } }
+  },
+  {
+    input: { block: { id: "CB-24118", productionName: "Solid Block 15cm", productionTime: "2026-12-20 09:40", issuanceDate: "2026-12-21", price: 38, shipDate: "2026-12-22" },
+             decision: "rejected", note: "Cracked", photo: "" },
+    expect: { ok: false, errors: ["Add a photo of the problem before finishing"] }
+  },
+  {
+    input: { block: { id: "CB 9/A", productionName: "Paver 8cm", productionTime: "2026-12-21 07:00", issuanceDate: "2026-12-21", price: "1.255", shipDate: "2026-12-23" } },
+    expect: { ok: true, qrUrl: "https://deliveries.example.com/landing?id=CB%209%2FA",
+              landing: { "Production name": "Paver 8cm", "Production time": "2026-12-21 07:00", "Issuance date": "2026-12-21", "Price": "1.25", "Ship date": "2026-12-23" },
+              row: { Title: "CB 9/A", ProductionName: "Paver 8cm", Status: "Pending scan", Note: "", Photo: "", CheckedBy: "", CheckedAt: "" } }
+  },
+  {
+    input: { block: { id: "", productionName: "Hollow Block 20cm", productionTime: "", issuanceDate: "2026-12-20", price: "42", shipDate: "2026-12-22" }, decision: "approved" },
+    expect: { ok: false, errors: ["Missing Block ID", "Missing Production time"] }
+  }
+];
+
+/* ---------- Minimal QR encoder (byte mode, ECC level M, versions 1-9) ---------- */
+var QR = (function () {
+  var ECC = [0, 10, 16, 26, 18, 24, 16, 18, 22, 22];
+  var BLK = [0, 1, 1, 1, 2, 2, 4, 4, 4, 5];
+  function rawModules(v) {
+    var r = (16 * v + 128) * v + 64;
+    if (v >= 2) { var n = Math.floor(v / 7) + 2; r -= (25 * n - 10) * n - 55; if (v >= 7) r -= 36; }
+    return r;
+  }
+  function dataCodewords(v) { return Math.floor(rawModules(v) / 8) - ECC[v] * BLK[v]; }
+  function mul(x, y) { var z = 0; for (var i = 7; i >= 0; i--) { z = (z << 1) ^ ((z >>> 7) * 0x11D); z ^= ((y >>> i) & 1) * x; } return z & 0xFF; }
+  function divisor(deg) {
+    var r = []; for (var i = 0; i < deg - 1; i++) r.push(0); r.push(1);
+    var root = 1;
+    for (i = 0; i < deg; i++) {
+      for (var j = 0; j < r.length; j++) { r[j] = mul(r[j], root); if (j + 1 < r.length) r[j] ^= r[j + 1]; }
+      root = mul(root, 2);
+    }
+    return r;
+  }
+  function remainder(data, div) {
+    var r = div.map(function () { return 0; });
+    data.forEach(function (b) {
+      var f = b ^ r.shift(); r.push(0);
+      div.forEach(function (c, i) { r[i] ^= mul(c, f); });
+    });
+    return r;
+  }
+  function utf8(s) { var u = unescape(encodeURIComponent(s)), a = []; for (var i = 0; i < u.length; i++) a.push(u.charCodeAt(i)); return a; }
+  function alignPos(v, size) {
+    if (v === 1) return [];
+    var n = Math.floor(v / 7) + 2, step = Math.floor((v * 8 + n * 3 + 5) / (n * 4 - 4)) * 2, r = [6];
+    for (var p = size - 7; r.length < n; p -= step) r.splice(1, 0, p);
+    return r;
+  }
+  function encode(text) {
+    var bytes = utf8(text), v;
+    for (v = 1; v <= 9; v++) if (4 + 8 + bytes.length * 8 <= dataCodewords(v) * 8) break;
+    if (v > 9) throw new Error("Text too long for this sample");
+    var bits = [];
+    function put(val, len) { for (var i = len - 1; i >= 0; i--) bits.push((val >>> i) & 1); }
+    put(4, 4); put(bytes.length, 8); bytes.forEach(function (b) { put(b, 8); });
+    var cap = dataCodewords(v) * 8;
+    put(0, Math.min(4, cap - bits.length));
+    put(0, (8 - bits.length % 8) % 8);
+    for (var pad = 0xEC; bits.length < cap; pad ^= 0xEC ^ 0x11) put(pad, 8);
+    var data = []; for (var i = 0; i < bits.length; i += 8) { var b = 0; for (var k = 0; k < 8; k++) b = (b << 1) | bits[i + k]; data.push(b); }
+
+    var nb = BLK[v], el = ECC[v], raw = Math.floor(rawModules(v) / 8), nShort = nb - raw % nb, shortLen = Math.floor(raw / nb);
+    var div = divisor(el), blocks = [], off = 0;
+    for (i = 0; i < nb; i++) {
+      var d = data.slice(off, off + shortLen - el + (i < nShort ? 0 : 1)); off += d.length;
+      var e = remainder(d, div); if (i < nShort) d.push(0); blocks.push(d.concat(e));
+    }
+    var cw = [];
+    for (i = 0; i < blocks[0].length; i++) for (var j = 0; j < blocks.length; j++)
+      if (i !== shortLen - el || j >= nShort) cw.push(blocks[j][i]);
+
+    var size = v * 4 + 17, m = [], fn = [];
+    for (i = 0; i < size; i++) { m.push(new Array(size).fill(false)); fn.push(new Array(size).fill(false)); }
+    function set(x, y, on) { m[y][x] = on; fn[y][x] = true; }
+    for (i = 0; i < size; i++) { set(6, i, i % 2 === 0); set(i, 6, i % 2 === 0); }
+    [[3, 3], [size - 4, 3], [3, size - 4]].forEach(function (c) {
+      for (var dy = -4; dy <= 4; dy++) for (var dx = -4; dx <= 4; dx++) {
+        var x = c[0] + dx, y = c[1] + dy, dist = Math.max(Math.abs(dx), Math.abs(dy));
+        if (x >= 0 && x < size && y >= 0 && y < size) set(x, y, dist !== 2 && dist !== 4);
+      }
+    });
+    var ap = alignPos(v, size), na = ap.length;
+    for (i = 0; i < na; i++) for (j = 0; j < na; j++) {
+      if ((i === 0 && j === 0) || (i === 0 && j === na - 1) || (i === na - 1 && j === 0)) continue;
+      for (var dy2 = -2; dy2 <= 2; dy2++) for (var dx2 = -2; dx2 <= 2; dx2++)
+        set(ap[i] + dx2, ap[j] + dy2, Math.max(Math.abs(dx2), Math.abs(dy2)) !== 1);
+    }
+    function drawFormat(mask) {
+      var dat = (0 << 3) | mask, rem = dat;
+      for (var t = 0; t < 10; t++) rem = (rem << 1) ^ ((rem >>> 9) * 0x537);
+      var fb = ((dat << 10) | rem) ^ 0x5412;
+      function bit(n) { return ((fb >>> n) & 1) !== 0; }
+      for (var q = 0; q <= 5; q++) set(8, q, bit(q));
+      set(8, 7, bit(6)); set(8, 8, bit(7)); set(7, 8, bit(8));
+      for (q = 9; q < 15; q++) set(14 - q, 8, bit(q));
+      for (q = 0; q < 8; q++) set(size - 1 - q, 8, bit(q));
+      for (q = 8; q < 15; q++) set(8, size - 15 + q, bit(q));
+      set(8, size - 8, true);
+    }
+    drawFormat(0);
+    if (v >= 7) {
+      var r2 = v; for (i = 0; i < 12; i++) r2 = (r2 << 1) ^ ((r2 >>> 11) * 0x1F25);
+      var vb = (v << 12) | r2;
+      for (i = 0; i < 18; i++) { var on = ((vb >>> i) & 1) !== 0, a = size - 11 + i % 3, bb = Math.floor(i / 3); set(a, bb, on); set(bb, a, on); }
+    }
+    var bi = 0;
+    for (var right = size - 1; right >= 1; right -= 2) {
+      if (right === 6) right = 5;
+      for (var vert = 0; vert < size; vert++) for (j = 0; j < 2; j++) {
+        var x = right - j, up = ((right + 1) & 2) === 0, y = up ? size - 1 - vert : vert;
+        if (!fn[y][x] && bi < cw.length * 8) { m[y][x] = ((cw[bi >>> 3] >>> (7 - (bi & 7))) & 1) !== 0; bi++; }
+      }
+    }
+    for (y = 0; y < size; y++) for (x = 0; x < size; x++) if (!fn[y][x] && (x + y) % 2 === 0) m[y][x] = !m[y][x];
+    drawFormat(0);
+    return m;
+  }
+  function svg(text) {
+    var m = encode(text), n = m.length, q = 4, s = n + q * 2, p = "";
+    for (var y = 0; y < n; y++) for (var x = 0; x < n; x++) if (m[y][x]) p += "M" + (x + q) + "," + (y + q) + "h1v1h-1z";
+    return '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ' + s + ' ' + s + '" shape-rendering="crispEdges"><rect width="100%" height="100%" fill="#fff"/><path d="' + p + '" fill="#000"/></svg>';
+  }
+  return { svg: svg };
+})();
+
+/* ---------- UI ---------- */
+(function () {
+  var $ = function (id) { return document.getElementById(id); };
+  var history = [];
+  var lastSvg = "", lastId = "";
+
+  function readBlock() {
+    return { id: $("id").value, productionName: $("pname").value, productionTime: $("ptime").value,
+             issuanceDate: $("idate").value, price: $("price").value, shipDate: $("ship").value };
+  }
+  function esc(s) { return String(s).replace(/[&<>"]/g, function (c) { return { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]; }); }
+  function nowStr() { var d = new Date(), p = function (n) { return (n < 10 ? "0" : "") + n; };
+    return d.getFullYear() + "-" + p(d.getMonth() + 1) + "-" + p(d.getDate()) + " " + p(d.getHours()) + ":" + p(d.getMinutes()); }
+
+  function showErrors(list) { $("errs").innerHTML = (list || []).map(function (e) { return "<li>" + esc(e) + "</li>"; }).join(""); }
+
+  function renderBlock(res) {
+    if (!res.ok) { showErrors(res.errors); $("out").textContent = JSON.stringify(res, null, 2); return false; }
+    showErrors([]);
+    lastSvg = QR.svg(res.qrUrl); lastId = res.row.Title;
+    $("qr").innerHTML = lastSvg;
+    $("qrUrl").textContent = res.qrUrl;
+    $("lpTitle").textContent = res.landing["Production name"] + " · " + res.row.Title;
+    $("lpFields").innerHTML = Object.keys(res.landing).map(function (k) {
+      return "<dt>" + esc(k) + "</dt><dd>" + esc(res.landing[k]) + "</dd>"; }).join("");
+    return true;
+  }
+
+  function renderRows() {
+    var html = "";
+    history.forEach(function (r, i) {
+      var cls = r.Status === "Approved" ? "ok" : r.Status === "Not approved" ? "bad" : "wait";
+      html += '<tr class="click" data-i="' + i + '"><td>' + esc(r.Title) + "</td><td>" + esc(r.ProductionName) +
+        '</td><td><span class="pill ' + cls + '">' + esc(r.Status) + "</span></td><td>" + esc(r.CheckedAt || "–") + "</td></tr>";
+      if (r._open) html += '<tr class="detail"><td colspan="4">Note: ' + esc(r.Note || "–") + " · Photo: " + esc(r.Photo || "–") +
+        " · By: " + esc(r.CheckedBy || "–") + "</td></tr>";
+    });
+    $("rows").innerHTML = html || '<tr><td colspan="4" style="color:#5d6b67">No rows yet.</td></tr>';
+  }
+
+  $("rows").addEventListener("click", function (e) {
+    var tr = e.target.closest("tr.click"); if (!tr) return;
+    var r = history[+tr.getAttribute("data-i")]; r._open = !r._open; renderRows();
+  });
+
+  $("gen").addEventListener("click", function () {
+    var res = window.sampleLogic({ block: readBlock() });
+    if (renderBlock(res)) {
+      $("out").textContent = JSON.stringify(res, null, 2);
+      history = history.filter(function (r) { return !(r.Title === res.row.Title && r.Status === "Pending scan"); });
+      history.unshift(Object.assign({}, res.row)); renderRows();
+    }
+  });
+
+  $("run").addEventListener("click", function () {
+    var dec = document.querySelector('input[name="dec"]:checked').value;
+    var f = $("photo").files && $("photo").files[0];
+    var res = window.sampleLogic({ block: readBlock(), decision: dec, note: $("note").value,
+      photo: f ? f.name : "", staff: $("staff").value, checkedAt: nowStr() });
+    $("out").textContent = JSON.stringify(res, null, 2);
+    if (!renderBlock(res)) return;
+    history = history.filter(function (r) { return !(r.Title === res.row.Title && r.Status === "Pending scan"); });
+    history.unshift(Object.assign({}, res.row)); renderRows();
+  });
+
+  $("dl").addEventListener("click", function () {
+    if (!lastSvg) return;
+    var a = document.createElement("a");
+    a.href = "data:image/svg+xml;charset=utf-8," + encodeURIComponent(lastSvg);
+    a.download = "qr-" + lastId.replace(/[^\w-]+/g, "_") + ".svg";
+    document.body.appendChild(a); a.click(); a.remove();
+  });
+  $("pr").addEventListener("click", function () { window.print(); });
+
+  $("gen").click();
+})();
+</script>
+<!-- factory-selftest --><script>/* factory-selftest: runs the sample's own checks in the browser. The checker reads #selftest. */
+(function () {
+  var errors = [];
+  window.addEventListener('error', function (e) { errors.push(String(e.message || e)); });
+  function eq(a, b) { return JSON.stringify(a) === JSON.stringify(b); }
+  window.addEventListener('load', async function () {
+    var box = document.createElement('div');
+    box.id = 'selftest';
+    var tests = window.SAMPLE_TESTS || [], fn = window.sampleLogic, pass = 0, notes = [];
+    if (typeof fn !== 'function' || !tests.length) {
+      box.dataset.result = 'fail';
+      box.textContent = 'Self-test: the page has no sampleLogic or SAMPLE_TESTS';
+    } else {
+      for (var i = 0; i < tests.length; i++) {
+        var t = tests[i];
+        try {
+          var got = await fn(t.input);
+          if (eq(got, t.expect)) pass++;
+          else notes.push('check ' + (i + 1) + ': expected ' + JSON.stringify(t.expect) + ', got ' + JSON.stringify(got));
+        } catch (e) { notes.push('check ' + (i + 1) + ' threw: ' + e.message); }
+      }
+      box.dataset.result = (pass === tests.length && !errors.length) ? 'pass' : 'fail';
+      box.textContent = 'Self-test: ' + pass + ' of ' + tests.length + ' checks passed on the sample data'
+        + (notes.length ? ' (' + notes.join('; ') + ')' : '') + (errors.length ? ' Page errors: ' + errors.join('; ') : '');
+    }
+    box.style.cssText = 'font:12px/1.4 system-ui,sans-serif;color:#667;max-width:760px;margin:32px auto 16px;padding:10px 14px;border-top:1px solid #e3e3ea';
+    document.body.appendChild(box);
+  });
+})();
+</script></body>
+</html>
