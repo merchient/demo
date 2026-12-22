@@ -1,0 +1,270 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Google Custom Search results to title, link, description and rank</title>
+<style>
+  :root { --accent: #1a73a8; --ink: #1f2933; --muted: #5f6b76; --line: #e3e7eb; --bg: #f7f9fb; }
+  * { box-sizing: border-box; }
+  body { margin: 0; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif; color: var(--ink); background: var(--bg); line-height: 1.5; }
+  main { max-width: 760px; margin: 0 auto; padding: 32px 20px 48px; }
+  h1 { font-size: 1.6rem; margin: 0 0 6px; line-height: 1.25; }
+  .sub { color: var(--muted); margin: 0 0 28px; }
+  h2 { font-size: 1.1rem; margin: 32px 0 12px; }
+  .card { background: #fff; border: 1px solid var(--line); border-radius: 10px; padding: 20px; }
+  label { display: block; font-weight: 600; font-size: .9rem; margin-bottom: 4px; }
+  input, select { width: 100%; padding: 10px 12px; font: inherit; border: 1px solid #cdd4da; border-radius: 8px; background: #fff; }
+  .row { display: grid; grid-template-columns: 2fr 1fr; gap: 14px; margin-bottom: 14px; }
+  @media (max-width: 560px) { .row { grid-template-columns: 1fr; } }
+  button { font: inherit; font-weight: 600; background: var(--accent); color: #fff; border: 0; border-radius: 8px; padding: 10px 22px; cursor: pointer; }
+  button:hover { filter: brightness(1.08); }
+  .tabs { display: flex; gap: 6px; margin-bottom: 10px; flex-wrap: wrap; }
+  .tabs button { background: #fff; color: var(--accent); border: 1px solid var(--accent); padding: 6px 14px; font-size: .9rem; }
+  .tabs button.on { background: var(--accent); color: #fff; }
+  .stats { display: flex; gap: 18px; flex-wrap: wrap; color: var(--muted); font-size: .92rem; margin-bottom: 14px; }
+  .stats b { color: var(--ink); }
+  table { width: 100%; border-collapse: collapse; font-size: .9rem; }
+  th, td { text-align: left; padding: 8px 6px; border-bottom: 1px solid var(--line); vertical-align: top; }
+  th { color: var(--muted); font-weight: 600; }
+  td.rank { font-weight: 700; color: var(--accent); width: 44px; }
+  td a { color: var(--accent); word-break: break-all; }
+  pre { background: #0f1720; color: #e6edf3; padding: 14px; border-radius: 8px; overflow: auto; font-size: .8rem; max-height: 360px; margin: 0; white-space: pre; }
+  .tablewrap { overflow-x: auto; }
+  ol li { margin-bottom: 6px; }
+  footer { margin-top: 40px; color: var(--muted); font-size: .85rem; text-align: center; }
+  .hint { color: var(--muted); font-size: .85rem; margin-top: 8px; }
+</style>
+</head>
+<body>
+<main>
+  <h1>Collect Google Search results through the Custom Search API and export title, link, description and rank</h1>
+  <p class="sub">A working sample on made-up data. The real build connects to your Google Custom Search JSON API key and search engine ID.</p>
+
+  <div class="card">
+    <div class="row">
+      <div>
+        <label for="q">Search query</label>
+        <input id="q" value="dental clinic scheduling software">
+      </div>
+      <div>
+        <label for="pages">Pages to fetch (10 results each)</label>
+        <select id="pages">
+          <option value="1">1 page</option>
+          <option value="2">2 pages</option>
+          <option value="3" selected>3 pages</option>
+        </select>
+      </div>
+    </div>
+    <button id="run">Run</button>
+    <p class="hint">The API response is simulated. Page 2 includes one result that also appeared on page 1, and one item has no link, so you can see how they are handled.</p>
+  </div>
+
+  <h2>Output</h2>
+  <div class="card">
+    <div class="stats" id="stats"></div>
+    <div class="tabs">
+      <button data-tab="table" class="on">Table</button>
+      <button data-tab="csv">CSV export</button>
+      <button data-tab="json">JSON export</button>
+      <button data-tab="raw">Raw API response</button>
+    </div>
+    <div id="out"></div>
+  </div>
+
+  <h2>How the real build works</h2>
+  <ol>
+    <li>Reads a list of queries (CSV or text file) and calls the Google Custom Search JSON API with your key and search engine ID, paging with <code>start=1, 11, 21…</code></li>
+    <li>Maps each item to title, link, description (the snippet, cleaned) and rank (its position in Google's results).</li>
+    <li>Drops duplicate links and items without a link, and retries on rate-limit or server errors with backoff, staying inside your daily quota.</li>
+    <li>Writes everything to CSV and JSON (or a database table), one row per result, with the query on each row.</li>
+    <li>Runs as a Python or PHP script with a progress log, so large query lists can be paused and resumed.</li>
+  </ol>
+
+  <footer>Sample by Merchient</footer>
+</main>
+
+<script>
+(function () {
+  function csvField(v) {
+    var s = String(v);
+    if (/[",\n\r]/.test(s)) return '"' + s.replace(/"/g, '""') + '"';
+    return s;
+  }
+
+  window.sampleLogic = function (input) {
+    var query = String((input && input.query) || "");
+    var responses = (input && input.responses) || [];
+    var seen = {};
+    var rows = [];
+    var skipped = 0;
+    responses.forEach(function (page) {
+      var start = Number(page.startIndex) || 1;
+      (page.items || []).forEach(function (item, i) {
+        var link = item.link ? String(item.link).trim() : "";
+        if (!link || seen[link]) { skipped++; return; }
+        seen[link] = true;
+        rows.push({
+          rank: start + i,
+          title: String(item.title || "").replace(/\s+/g, " ").trim(),
+          link: link,
+          description: String(item.snippet || "").replace(/\s+/g, " ").trim()
+        });
+      });
+    });
+    var lines = ["query,rank,title,link,description"];
+    rows.forEach(function (r) {
+      lines.push([query, r.rank, r.title, r.link, r.description].map(csvField).join(","));
+    });
+    return { query: query, totalRows: rows.length, skipped: skipped, rows: rows, csv: lines.join("\n") };
+  };
+
+  window.SAMPLE_TESTS = [
+    {
+      input: { query: "dental clinic software", responses: [{ startIndex: 1, items: [
+        { title: "Clinic Scheduler Pro", link: "https://example.com/scheduler", snippet: "Book patients\n online." },
+        { title: "Northwind Dental Tools", link: "https://example.org/tools", snippet: "Charts, billing and more" }
+      ] }] },
+      expect: { query: "dental clinic software", totalRows: 2, skipped: 0, rows: [
+        { rank: 1, title: "Clinic Scheduler Pro", link: "https://example.com/scheduler", description: "Book patients online." },
+        { rank: 2, title: "Northwind Dental Tools", link: "https://example.org/tools", description: "Charts, billing and more" }
+      ], csv: "query,rank,title,link,description\ndental clinic software,1,Clinic Scheduler Pro,https://example.com/scheduler,Book patients online.\ndental clinic software,2,Northwind Dental Tools,https://example.org/tools,\"Charts, billing and more\"" }
+    },
+    {
+      input: { query: "bike repair", responses: [
+        { startIndex: 1, items: [{ title: "Fix It Bikes", link: "https://example.com/a", snippet: "Local repairs" }] },
+        { startIndex: 11, items: [
+          { title: "Spoke Guide", link: "https://example.com/b", snippet: "How to true a wheel" },
+          { title: "Fix It Bikes", link: "https://example.com/a", snippet: "Local repairs" }
+        ] }
+      ] },
+      expect: { query: "bike repair", totalRows: 2, skipped: 1, rows: [
+        { rank: 1, title: "Fix It Bikes", link: "https://example.com/a", description: "Local repairs" },
+        { rank: 11, title: "Spoke Guide", link: "https://example.com/b", description: "How to true a wheel" }
+      ], csv: "query,rank,title,link,description\nbike repair,1,Fix It Bikes,https://example.com/a,Local repairs\nbike repair,11,Spoke Guide,https://example.com/b,How to true a wheel" }
+    },
+    {
+      input: { query: "zzqx", responses: [{ startIndex: 1 }] },
+      expect: { query: "zzqx", totalRows: 0, skipped: 0, rows: [], csv: "query,rank,title,link,description" }
+    },
+    {
+      input: { query: "cafe", responses: [{ startIndex: 1, items: [
+        { title: 'The "Best" Cafe', link: "https://example.com/cafe", snippet: "  Open late  " },
+        { title: "No link", snippet: "x" }
+      ] }] },
+      expect: { query: "cafe", totalRows: 1, skipped: 1, rows: [
+        { rank: 1, title: 'The "Best" Cafe', link: "https://example.com/cafe", description: "Open late" }
+      ], csv: "query,rank,title,link,description\ncafe,1,\"The \"\"Best\"\" Cafe\",https://example.com/cafe,Open late" }
+    }
+  ];
+
+  // ---- Simulated Custom Search API (made-up data) ----
+  var sites = ["northwind-reviews", "bluepeak-guides", "harbor-compare", "maple-directory", "summit-blog",
+    "riverside-news", "oakline-tools", "cedar-forum", "lakeview-howto", "pinecrest-list"];
+  var kinds = ["Best %Q in 2026: compared", "%Q, a buyer's guide", "Top 10 %Q options", "%Q: pricing, features and reviews",
+    "How to choose %Q", "%Q explained for small businesses", "Is %Q worth it?", "%Q alternatives",
+    "%Q checklist", "Beginner's guide to %Q"];
+  function cap(s) { return s.charAt(0).toUpperCase() + s.slice(1); }
+  function slug(s) { return s.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, ""); }
+  function mockApi(query, pages) {
+    var q = query.trim() || "example";
+    var out = [];
+    for (var p = 0; p < pages; p++) {
+      var start = p * 10 + 1;
+      var items = [];
+      for (var i = 0; i < 10; i++) {
+        var n = (p * 10 + i);
+        var site = sites[(n + q.length) % sites.length];
+        items.push({
+          kind: "customsearch#result",
+          title: cap(kinds[n % kinds.length].replace("%Q", q)),
+          link: "https://" + site + ".example.com/" + slug(q) + "/" + (n + 1),
+          displayLink: site + ".example.com",
+          snippet: "Made-up summary " + (n + 1) + " about " + q + ".\nCovers setup, costs, and what to look for."
+        });
+      }
+      if (p === 1) {
+        items[3] = JSON.parse(JSON.stringify(out[0].items[0])); // duplicate of page 1, result 1
+        items[7] = { kind: "customsearch#result", title: "Sponsored block with no link", snippet: "Item without a link field." };
+      }
+      out.push({ startIndex: start, queries: { request: [{ searchTerms: q, startIndex: start, count: 10 }] }, items: items });
+    }
+    return out;
+  }
+
+  function esc(s) { return String(s).replace(/[&<>"]/g, function (c) { return { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]; }); }
+
+  var state = { tab: "table", result: null, raw: null };
+
+  function render() {
+    var r = state.result, out = document.getElementById("out");
+    document.getElementById("stats").innerHTML =
+      "<span>Query: <b>" + esc(r.query) + "</b></span><span>Rows exported: <b>" + r.totalRows +
+      "</b></span><span>Skipped (duplicate or no link): <b>" + r.skipped + "</b></span>";
+    if (state.tab === "table") {
+      if (!r.rows.length) { out.innerHTML = "<p>No results.</p>"; return; }
+      var h = '<div class="tablewrap"><table><thead><tr><th>Rank</th><th>Title / link</th><th>Description</th></tr></thead><tbody>';
+      r.rows.forEach(function (row) {
+        h += '<tr><td class="rank">' + row.rank + "</td><td><b>" + esc(row.title) + '</b><br><a href="#" onclick="return false">' +
+          esc(row.link) + "</a></td><td>" + esc(row.description) + "</td></tr>";
+      });
+      out.innerHTML = h + "</tbody></table></div>";
+    } else if (state.tab === "csv") {
+      out.innerHTML = "<pre>" + esc(r.csv) + "</pre>";
+    } else if (state.tab === "json") {
+      out.innerHTML = "<pre>" + esc(JSON.stringify(r.rows, null, 2)) + "</pre>";
+    } else {
+      out.innerHTML = "<pre>" + esc(JSON.stringify(state.raw, null, 2)) + "</pre>";
+    }
+  }
+
+  function run() {
+    var q = document.getElementById("q").value;
+    var pages = Number(document.getElementById("pages").value);
+    state.raw = mockApi(q, pages);
+    state.result = window.sampleLogic({ query: q.trim(), responses: state.raw });
+    render();
+  }
+
+  document.getElementById("run").addEventListener("click", run);
+  Array.prototype.forEach.call(document.querySelectorAll(".tabs button"), function (b) {
+    b.addEventListener("click", function () {
+      state.tab = b.getAttribute("data-tab");
+      Array.prototype.forEach.call(document.querySelectorAll(".tabs button"), function (x) { x.classList.toggle("on", x === b); });
+      render();
+    });
+  });
+  run();
+})();
+</script>
+<!-- factory-selftest --><script>/* factory-selftest: runs the sample's own checks in the browser. The checker reads #selftest. */
+(function () {
+  var errors = [];
+  window.addEventListener('error', function (e) { errors.push(String(e.message || e)); });
+  function eq(a, b) { return JSON.stringify(a) === JSON.stringify(b); }
+  window.addEventListener('load', async function () {
+    var box = document.createElement('div');
+    box.id = 'selftest';
+    var tests = window.SAMPLE_TESTS || [], fn = window.sampleLogic, pass = 0, notes = [];
+    if (typeof fn !== 'function' || !tests.length) {
+      box.dataset.result = 'fail';
+      box.textContent = 'Self-test: the page has no sampleLogic or SAMPLE_TESTS';
+    } else {
+      for (var i = 0; i < tests.length; i++) {
+        var t = tests[i];
+        try {
+          var got = await fn(t.input);
+          if (eq(got, t.expect)) pass++;
+          else notes.push('check ' + (i + 1) + ': expected ' + JSON.stringify(t.expect) + ', got ' + JSON.stringify(got));
+        } catch (e) { notes.push('check ' + (i + 1) + ' threw: ' + e.message); }
+      }
+      box.dataset.result = (pass === tests.length && !errors.length) ? 'pass' : 'fail';
+      box.textContent = 'Self-test: ' + pass + ' of ' + tests.length + ' checks passed on the sample data'
+        + (notes.length ? ' (' + notes.join('; ') + ')' : '') + (errors.length ? ' Page errors: ' + errors.join('; ') : '');
+    }
+    box.style.cssText = 'font:12px/1.4 system-ui,sans-serif;color:#667;max-width:760px;margin:32px auto 16px;padding:10px 14px;border-top:1px solid #e3e3ea';
+    document.body.appendChild(box);
+  });
+})();
+</script></body>
+</html>
