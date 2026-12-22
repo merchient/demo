@@ -1,0 +1,225 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Scanned text into clean Excel columns</title>
+<style>
+  :root { --accent: #1f6f5c; --line: #e3e6e8; --muted: #5d6670; --warn: #fff1d6; --warnb: #e0a43a; }
+  * { box-sizing: border-box; }
+  body { margin: 0; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif; color: #1d2329; background: #f7f8f9; line-height: 1.5; }
+  main { max-width: 760px; margin: 0 auto; padding: 32px 20px 48px; }
+  h1 { font-size: 1.6rem; margin: 0 0 6px; }
+  .sub { color: var(--muted); margin: 0 0 28px; }
+  section { background: #fff; border: 1px solid var(--line); border-radius: 10px; padding: 20px; margin-bottom: 22px; }
+  label { display: block; font-weight: 600; margin: 0 0 6px; }
+  .hint { color: var(--muted); font-size: .88rem; margin: 4px 0 14px; }
+  input[type=text], textarea { width: 100%; font: inherit; padding: 10px 12px; border: 1px solid #cfd5da; border-radius: 8px; background: #fff; }
+  textarea { min-height: 170px; font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: .9rem; }
+  button { font: inherit; font-weight: 600; border: 0; border-radius: 8px; padding: 10px 20px; cursor: pointer; background: var(--accent); color: #fff; }
+  button.secondary { background: #fff; color: var(--accent); border: 1px solid var(--accent); }
+  .actions { display: flex; gap: 10px; flex-wrap: wrap; margin-top: 14px; }
+  .method { font-size: 1.05rem; margin: 0 0 14px; }
+  .method b { color: var(--accent); }
+  .tablewrap { overflow-x: auto; }
+  table { border-collapse: collapse; width: 100%; font-size: .92rem; }
+  th, td { border: 1px solid var(--line); padding: 7px 10px; text-align: left; vertical-align: top; }
+  th { background: #eef3f1; }
+  td.flag { background: var(--warn); outline: 2px solid var(--warnb); outline-offset: -2px; }
+  tr.rowflag td { border-left: 3px solid var(--warnb); }
+  td.num { color: var(--muted); width: 1%; white-space: nowrap; }
+  ul.flags { padding-left: 20px; margin: 10px 0 0; }
+  ul.flags li { margin-bottom: 4px; }
+  code { background: #f1f3f4; padding: 1px 5px; border-radius: 4px; }
+  ol { padding-left: 20px; margin: 0; }
+  ol li { margin-bottom: 6px; }
+  h2 { font-size: 1.1rem; margin: 0 0 12px; }
+  footer { text-align: center; color: var(--muted); font-size: .88rem; margin-top: 30px; }
+</style>
+</head>
+<body>
+<main>
+  <h1>Turn scanned-page text into a clean Excel sheet, with illegible parts flagged</h1>
+  <p class="sub">A working sample on made-up data. The real build connects to your scanned pages, an OCR engine and Microsoft Excel (.xlsx).</p>
+
+  <section>
+    <label for="cols">Column headings</label>
+    <input type="text" id="cols" value="Name, Town, Remarks">
+    <p class="hint">Comma separated, in the order they appear on the page.</p>
+
+    <label for="ocr">OCR text from one scanned page</label>
+    <textarea id="ocr">Ada Brook | Elmford | Pa??d in full
+Cole Dane | Riv~~ton | Awaiting reply
+Eve Fenn | Lakeside | Sent
+Gil Hart | Oakvale | Closed
+Hal Ives	Northgate</textarea>
+    <p class="hint">Columns split on <code>|</code>, a tab, or two or more spaces. Text like <code>??</code>, <code>~~</code>, <code>##</code>, <code>□</code> or <code>[illegible]</code> is treated as unreadable and flagged, never guessed.</p>
+
+    <div class="actions">
+      <button id="run">Run</button>
+      <button id="csv" class="secondary">Download as CSV</button>
+    </div>
+  </section>
+
+  <section id="out" aria-live="polite"></section>
+
+  <section>
+    <h2>How the real build works</h2>
+    <ol>
+      <li>Run a sample page through OCR and score it with these same checks to choose OCR, re-typing or a mix.</li>
+      <li>Process every scan in order, splitting each line into your Excel columns while keeping spelling exactly as printed.</li>
+      <li>Highlight every unreadable cell in the workbook and list it on a "Flags" sheet with page and row, instead of guessing.</li>
+      <li>Re-type flagged and low-confidence cells by hand, then do a second read against the scan.</li>
+      <li>Deliver the .xlsx with clear headings, frozen header row and filters, plus a short process note.</li>
+    </ol>
+  </section>
+
+  <footer>Sample by Merchient</footer>
+</main>
+
+<script>
+window.sampleLogic = function (input) {
+  var columns = (input && input.columns) || [];
+  var text = (input && input.text) || "";
+  var n = columns.length;
+  var illegible = /\?{2,}|[~#]{2,}|[□�]|\[illegible\]/i;
+  var rows = [];
+  var flags = [];
+  var lines = text.split(/\r?\n/);
+  for (var i = 0; i < lines.length; i++) {
+    var line = lines[i].trim();
+    if (!line) continue;
+    var cells = line.split(/\s*\|\s*|\t+| {2,}/).map(function (c) { return c.trim(); });
+    var rowNum = rows.length + 1;
+    if (cells.length !== n) {
+      flags.push({ row: rowNum, column: null, reason: "expected " + n + " columns, found " + cells.length, text: line });
+      if (cells.length < n) {
+        while (cells.length < n) cells.push("");
+      } else if (n > 0) {
+        var extra = cells.slice(n - 1).join(" ");
+        cells = cells.slice(0, n - 1).concat([extra]);
+      }
+    }
+    for (var c = 0; c < n; c++) {
+      if (illegible.test(cells[c])) {
+        flags.push({ row: rowNum, column: columns[c], reason: "illegible", text: cells[c] });
+      }
+    }
+    rows.push(cells.slice(0, n));
+  }
+  var total = rows.length * n;
+  var method;
+  if (total === 0) method = "No text found";
+  else if (flags.length === 0) method = "OCR";
+  else if (flags.length / total <= 0.2) method = "OCR + manual re-type of flagged cells";
+  else method = "Manual re-typing";
+  return { headers: columns, rows: rows, flags: flags, summary: { rows: rows.length, flagged: flags.length, method: method } };
+};
+
+window.SAMPLE_TESTS = [
+  {
+    input: { columns: ["Name", "Town", "Remarks"], text: "Ada Brook  Elmford  Paid in full\nCole Dane  Riverton  Awaiting reply" },
+    expect: { headers: ["Name", "Town", "Remarks"], rows: [["Ada Brook", "Elmford", "Paid in full"], ["Cole Dane", "Riverton", "Awaiting reply"]], flags: [], summary: { rows: 2, flagged: 0, method: "OCR" } }
+  },
+  {
+    input: { columns: ["Name", "Town", "Remarks"], text: "Ada Brook | Elmford | Pa??d in full\nCole Dane | Riv~~ton | Awaiting reply\nEve Fenn | Lakeside | Sent\nGil Hart | Oakvale | Closed" },
+    expect: { headers: ["Name", "Town", "Remarks"], rows: [["Ada Brook", "Elmford", "Pa??d in full"], ["Cole Dane", "Riv~~ton", "Awaiting reply"], ["Eve Fenn", "Lakeside", "Sent"], ["Gil Hart", "Oakvale", "Closed"]], flags: [{ row: 1, column: "Remarks", reason: "illegible", text: "Pa??d in full" }, { row: 2, column: "Town", reason: "illegible", text: "Riv~~ton" }], summary: { rows: 4, flagged: 2, method: "OCR + manual re-type of flagged cells" } }
+  },
+  {
+    input: { columns: ["Name", "Town", "Remarks"], text: "\nHal Ives\tNorthgate\n\n" },
+    expect: { headers: ["Name", "Town", "Remarks"], rows: [["Hal Ives", "Northgate", ""]], flags: [{ row: 1, column: null, reason: "expected 3 columns, found 2", text: "Hal Ives\tNorthgate" }], summary: { rows: 1, flagged: 1, method: "Manual re-typing" } }
+  },
+  {
+    input: { columns: ["Name", "Town", "Remarks"], text: "" },
+    expect: { headers: ["Name", "Town", "Remarks"], rows: [], flags: [], summary: { rows: 0, flagged: 0, method: "No text found" } }
+  }
+];
+
+(function () {
+  var last = null;
+  function esc(s) { return String(s).replace(/[&<>"]/g, function (ch) { return { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[ch]; }); }
+  function readInput() {
+    var cols = document.getElementById("cols").value.split(",").map(function (s) { return s.trim(); }).filter(Boolean);
+    return { columns: cols, text: document.getElementById("ocr").value };
+  }
+  function run() {
+    var out = window.sampleLogic(readInput());
+    last = out;
+    var cellFlags = {}, rowFlags = {};
+    out.flags.forEach(function (f) {
+      if (f.column === null) rowFlags[f.row] = true; else cellFlags[f.row + "|" + f.column] = true;
+    });
+    var h = '<h2>Excel sheet preview</h2>';
+    h += '<p class="method">Recommended route: <b>' + esc(out.summary.method) + '</b> &middot; ' + out.summary.rows + ' rows, ' + out.summary.flagged + ' flagged</p>';
+    if (out.rows.length) {
+      h += '<div class="tablewrap"><table><thead><tr><th>#</th>';
+      out.headers.forEach(function (c) { h += '<th>' + esc(c) + '</th>'; });
+      h += '</tr></thead><tbody>';
+      out.rows.forEach(function (r, i) {
+        var rn = i + 1;
+        h += '<tr' + (rowFlags[rn] ? ' class="rowflag"' : '') + '><td class="num">' + rn + '</td>';
+        r.forEach(function (cell, j) {
+          var f = cellFlags[rn + "|" + out.headers[j]];
+          h += '<td' + (f ? ' class="flag" title="Illegible: left as scanned for review"' : '') + '>' + esc(cell) + '</td>';
+        });
+        h += '</tr>';
+      });
+      h += '</tbody></table></div>';
+    }
+    if (out.flags.length) {
+      h += '<h2 style="margin-top:18px">Flags sheet</h2><ul class="flags">';
+      out.flags.forEach(function (f) {
+        h += '<li>Row ' + f.row + (f.column ? ', ' + esc(f.column) : '') + ': ' + esc(f.reason) + ' &mdash; <code>' + esc(f.text) + '</code></li>';
+      });
+      h += '</ul>';
+    } else if (out.rows.length) {
+      h += '<p class="hint">No illegible text or column problems found.</p>';
+    }
+    document.getElementById("out").innerHTML = h;
+  }
+  function csv() {
+    if (!last) run();
+    var q = function (s) { return '"' + String(s).replace(/"/g, '""') + '"'; };
+    var lines = [last.headers.map(q).join(",")].concat(last.rows.map(function (r) { return r.map(q).join(","); }));
+    var blob = new Blob([lines.join("\r\n")], { type: "text/csv" });
+    var a = document.createElement("a");
+    a.href = URL.createObjectURL(blob);
+    a.download = "scanned-page.csv";
+    document.body.appendChild(a); a.click(); a.remove();
+  }
+  document.getElementById("run").addEventListener("click", run);
+  document.getElementById("csv").addEventListener("click", csv);
+  run();
+})();
+</script>
+<!-- factory-selftest --><script>/* factory-selftest: runs the sample's own checks in the browser. The checker reads #selftest. */
+(function () {
+  var errors = [];
+  window.addEventListener('error', function (e) { errors.push(String(e.message || e)); });
+  function eq(a, b) { return JSON.stringify(a) === JSON.stringify(b); }
+  window.addEventListener('load', async function () {
+    var box = document.createElement('div');
+    box.id = 'selftest';
+    var tests = window.SAMPLE_TESTS || [], fn = window.sampleLogic, pass = 0, notes = [];
+    if (typeof fn !== 'function' || !tests.length) {
+      box.dataset.result = 'fail';
+      box.textContent = 'Self-test: the page has no sampleLogic or SAMPLE_TESTS';
+    } else {
+      for (var i = 0; i < tests.length; i++) {
+        var t = tests[i];
+        try {
+          var got = await fn(t.input);
+          if (eq(got, t.expect)) pass++;
+          else notes.push('check ' + (i + 1) + ': expected ' + JSON.stringify(t.expect) + ', got ' + JSON.stringify(got));
+        } catch (e) { notes.push('check ' + (i + 1) + ' threw: ' + e.message); }
+      }
+      box.dataset.result = (pass === tests.length && !errors.length) ? 'pass' : 'fail';
+      box.textContent = 'Self-test: ' + pass + ' of ' + tests.length + ' checks passed on the sample data'
+        + (notes.length ? ' (' + notes.join('; ') + ')' : '') + (errors.length ? ' Page errors: ' + errors.join('; ') : '');
+    }
+    box.style.cssText = 'font:12px/1.4 system-ui,sans-serif;color:#667;max-width:760px;margin:32px auto 16px;padding:10px 14px;border-top:1px solid #e3e3ea';
+    document.body.appendChild(box);
+  });
+})();
+</script></body>
+</html>
