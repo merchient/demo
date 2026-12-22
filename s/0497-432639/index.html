@@ -1,0 +1,291 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Suivre mes objectifs personnels — sample</title>
+<style>
+  :root { --accent:#2f6fde; --ink:#1d2430; --muted:#667085; --line:#e4e7ec; --bg:#f7f8fa; }
+  * { box-sizing:border-box; }
+  body { margin:0; font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,Helvetica,Arial,sans-serif; color:var(--ink); background:var(--bg); line-height:1.5; }
+  main { max-width:760px; margin:0 auto; padding:32px 18px 48px; }
+  h1 { font-size:1.6rem; margin:0 0 6px; }
+  h2 { font-size:1.1rem; margin:32px 0 12px; }
+  .sub { color:var(--muted); margin:0 0 24px; }
+  .card { background:#fff; border:1px solid var(--line); border-radius:12px; padding:18px; margin-bottom:14px; }
+  .goalrow { display:grid; grid-template-columns:2fr 1fr 1fr 1.3fr 1.3fr auto; gap:8px; align-items:end; margin-bottom:10px; }
+  label { font-size:.75rem; color:var(--muted); display:block; }
+  input { width:100%; padding:8px; border:1px solid var(--line); border-radius:8px; font:inherit; font-size:.9rem; }
+  button { font:inherit; border:0; border-radius:8px; padding:9px 16px; cursor:pointer; }
+  .primary { background:var(--accent); color:#fff; }
+  .ghost { background:#eef2fb; color:var(--accent); }
+  .del { background:transparent; color:var(--muted); padding:8px; }
+  .actions { display:flex; gap:10px; flex-wrap:wrap; margin-top:10px; }
+  .bar { height:10px; background:#eef0f3; border-radius:6px; overflow:hidden; margin:8px 0; }
+  .bar > span { display:block; height:100%; background:var(--accent); }
+  .pill { font-size:.75rem; padding:2px 8px; border-radius:20px; background:#eef0f3; }
+  .s-done { background:#e3f5e8; color:#1f7a3a; } .s-on-track { background:#e6eefc; color:#2f6fde; }
+  .s-behind { background:#fff3dc; color:#94610a; } .s-overdue { background:#fde7e7; color:#b42318; }
+  .stats { display:grid; grid-template-columns:repeat(3,1fr); gap:10px; }
+  .stat { background:#fff; border:1px solid var(--line); border-radius:12px; padding:12px; text-align:center; }
+  .stat b { display:block; font-size:1.5rem; }
+  .stat span { font-size:.8rem; color:var(--muted); }
+  code { background:#f1f3f6; padding:2px 6px; border-radius:6px; font-size:.82rem; word-break:break-all; }
+  .reminder { color:#94610a; font-size:.88rem; margin-top:6px; }
+  .ro { border:2px dashed var(--accent); }
+  .head { display:flex; justify-content:space-between; gap:10px; align-items:center; }
+  ol li { margin-bottom:6px; }
+  footer { color:var(--muted); font-size:.85rem; margin-top:40px; text-align:center; }
+  @media (max-width:640px) {
+    .goalrow { grid-template-columns:1fr 1fr; }
+    .goalrow .t { grid-column:1 / -1; }
+    .stats { grid-template-columns:repeat(2,1fr); }
+  }
+</style>
+</head>
+<body>
+<main>
+  <h1>Suivre mes objectifs personnels : progression, rappels, tableau de bord et liens partageables</h1>
+  <p class="sub">A working sample on made-up data. The real build connects to the browser's local storage, browser notifications and plain HTML, CSS and JavaScript.</p>
+
+  <div id="roView"></div>
+
+  <h2>Mes objectifs</h2>
+  <div class="card">
+    <div style="margin-bottom:12px"><label>Date du jour (simulée)</label><input id="today" type="date" style="max-width:200px"></div>
+    <div id="rows"></div>
+    <div class="actions">
+      <button class="ghost" id="add">+ Ajouter un objectif</button>
+      <button class="primary" id="run">Calculer et enregistrer</button>
+      <button class="ghost" id="notify">Tester un rappel navigateur</button>
+      <button class="del" id="reset">Réinitialiser l'exemple</button>
+    </div>
+  </div>
+
+  <h2>Tableau de bord</h2>
+  <div class="stats" id="stats"></div>
+  <div class="card" style="margin-top:10px" id="dashLink"></div>
+
+  <h2>Progression par objectif</h2>
+  <div id="out"></div>
+
+  <h2>How the real build works</h2>
+  <ol>
+    <li>Goals, progress entries and history are saved in the browser's local storage (no server needed).</li>
+    <li>Each goal gets a progress bar and a status computed from its start date, deadline and target.</li>
+    <li>Deadlines within 3 days trigger browser notifications (Notification API) when the app is open.</li>
+    <li>The dashboard shows stats and history; each goal and each dashboard has its own unique link, plus a read-only share link.</li>
+    <li>Delivered as clean HTML/CSS/JS with a short install and usage guide.</li>
+  </ol>
+
+  <footer>Sample by Merchient</footer>
+</main>
+
+<script>
+(function () {
+  function dayNum(s) {
+    var p = String(s).split("-");
+    return Math.round(Date.UTC(+p[0], +p[1] - 1, +p[2]) / 86400000);
+  }
+  function slug(s) {
+    return String(s).normalize("NFD").replace(/[̀-ͯ]/g, "").toLowerCase()
+      .replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "");
+  }
+  window.sampleLogic = function (input) {
+    var today = dayNum(input.today);
+    var goals = (input.goals || []).map(function (g) {
+      var target = Number(g.target), current = Number(g.current);
+      var percent = target > 0 ? Math.min(100, Math.floor(current / target * 100)) : 0;
+      if (percent < 0) percent = 0;
+      var start = dayNum(g.start), end = dayNum(g.deadline);
+      var daysLeft = end - today;
+      var total = end - start;
+      var expected = total > 0 ? Math.floor((today - start) / total * 100) : 100;
+      var status;
+      if (percent >= 100) status = "done";
+      else if (daysLeft < 0) status = "overdue";
+      else status = percent >= expected ? "on-track" : "behind";
+      var reminder = null;
+      if (status === "overdue") {
+        reminder = "Échéance dépassée de " + (-daysLeft) + (daysLeft === -1 ? " jour" : " jours") + " : « " + g.title + " ».";
+      } else if (status !== "done" && daysLeft === 0) {
+        reminder = "Rappel : « " + g.title + " » arrive à échéance aujourd'hui.";
+      } else if (status !== "done" && daysLeft <= 3) {
+        reminder = "Rappel : « " + g.title + " » arrive à échéance dans " + daysLeft + (daysLeft === 1 ? " jour." : " jours.");
+      }
+      return {
+        id: g.id, title: g.title, percent: percent, status: status, daysLeft: daysLeft,
+        reminder: reminder,
+        shareLink: "#/goal/" + g.id + "-" + slug(g.title) + "?mode=readonly"
+      };
+    });
+    var count = function (s) { return goals.filter(function (g) { return g.status === s; }).length; };
+    var avg = goals.length ? Math.round(goals.reduce(function (a, g) { return a + g.percent; }, 0) / goals.length) : 0;
+    var next = null;
+    goals.forEach(function (g, i) {
+      if (g.status === "on-track" || g.status === "behind") {
+        if (!next || g.daysLeft < next.daysLeft) next = { title: g.title, date: input.goals[i].deadline, daysLeft: g.daysLeft };
+      }
+    });
+    return {
+      goals: goals,
+      dashboard: {
+        total: goals.length, done: count("done"), onTrack: count("on-track"),
+        behind: count("behind"), overdue: count("overdue"), averagePercent: avg,
+        nextDeadline: next,
+        shareLink: "#/dashboard/" + input.dashboardId + "?mode=readonly"
+      }
+    };
+  };
+
+  var G1 = { id: "g1", title: "Courir 100 km", start: "2027-01-01", deadline: "2027-01-31", target: 100, current: 40 };
+  var G2 = { id: "g2", title: "Lire 12 livres", start: "2027-01-01", deadline: "2027-12-31", target: 12, current: 0 };
+  var G3 = { id: "g3", title: "Économiser 500 €", start: "2026-12-01", deadline: "2027-01-12", target: 500, current: 450 };
+
+  window.SAMPLE_TESTS = [
+    { input: { today: "2027-01-10", dashboardId: "d7k2", goals: [G1, G2, G3] },
+      expect: { goals: [
+        { id: "g1", title: "Courir 100 km", percent: 40, status: "on-track", daysLeft: 21, reminder: null, shareLink: "#/goal/g1-courir-100-km?mode=readonly" },
+        { id: "g2", title: "Lire 12 livres", percent: 0, status: "behind", daysLeft: 355, reminder: null, shareLink: "#/goal/g2-lire-12-livres?mode=readonly" },
+        { id: "g3", title: "Économiser 500 €", percent: 90, status: "behind", daysLeft: 2, reminder: "Rappel : « Économiser 500 € » arrive à échéance dans 2 jours.", shareLink: "#/goal/g3-economiser-500?mode=readonly" }
+      ], dashboard: { total: 3, done: 0, onTrack: 1, behind: 2, overdue: 0, averagePercent: 43,
+        nextDeadline: { title: "Économiser 500 €", date: "2027-01-12", daysLeft: 2 },
+        shareLink: "#/dashboard/d7k2?mode=readonly" } } },
+    { input: { today: "2027-01-10", dashboardId: "d1", goals: [{ id: "g4", title: "Méditer 30 jours", start: "2027-01-01", deadline: "2027-01-30", target: 30, current: 35 }] },
+      expect: { goals: [
+        { id: "g4", title: "Méditer 30 jours", percent: 100, status: "done", daysLeft: 20, reminder: null, shareLink: "#/goal/g4-mediter-30-jours?mode=readonly" }
+      ], dashboard: { total: 1, done: 1, onTrack: 0, behind: 0, overdue: 0, averagePercent: 100, nextDeadline: null, shareLink: "#/dashboard/d1?mode=readonly" } } },
+    { input: { today: "2027-01-10", dashboardId: "d2", goals: [{ id: "g5", title: "Apprendre la guitare", start: "2026-10-01", deadline: "2027-01-05", target: 0, current: 3 }] },
+      expect: { goals: [
+        { id: "g5", title: "Apprendre la guitare", percent: 0, status: "overdue", daysLeft: -5, reminder: "Échéance dépassée de 5 jours : « Apprendre la guitare ».", shareLink: "#/goal/g5-apprendre-la-guitare?mode=readonly" }
+      ], dashboard: { total: 1, done: 0, onTrack: 0, behind: 0, overdue: 1, averagePercent: 0, nextDeadline: null, shareLink: "#/dashboard/d2?mode=readonly" } } },
+    { input: { today: "2027-01-10", dashboardId: "d3", goals: [] },
+      expect: { goals: [], dashboard: { total: 0, done: 0, onTrack: 0, behind: 0, overdue: 0, averagePercent: 0, nextDeadline: null, shareLink: "#/dashboard/d3?mode=readonly" } } }
+  ];
+
+  // ---------- UI ----------
+  var KEY = "sample-goals-v1";
+  var LABEL = { "done": "Atteint", "on-track": "Dans les temps", "behind": "En retard sur le rythme", "overdue": "Échéance dépassée" };
+  var defaults = function () { return { today: "2027-01-10", dashboardId: "d7k2", goals: [G1, G2, G3].map(function (g) { return Object.assign({}, g); }) }; };
+  var state;
+  try { state = JSON.parse(localStorage.getItem(KEY)) || defaults(); } catch (e) { state = defaults(); }
+  var last = null;
+
+  function esc(s) { return String(s).replace(/[&<>"]/g, function (c) { return { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]; }); }
+  function save() { try { localStorage.setItem(KEY, JSON.stringify(state)); } catch (e) {} }
+
+  function drawRows() {
+    var html = "";
+    state.goals.forEach(function (g, i) {
+      html += '<div class="goalrow" data-i="' + i + '">' +
+        '<div class="t"><label>Objectif</label><input data-k="title" value="' + esc(g.title) + '"></div>' +
+        '<div><label>Actuel</label><input data-k="current" type="number" value="' + esc(g.current) + '"></div>' +
+        '<div><label>Cible</label><input data-k="target" type="number" value="' + esc(g.target) + '"></div>' +
+        '<div><label>Début</label><input data-k="start" type="date" value="' + esc(g.start) + '"></div>' +
+        '<div><label>Échéance</label><input data-k="deadline" type="date" value="' + esc(g.deadline) + '"></div>' +
+        '<button class="del" data-del="' + i + '" title="Supprimer">✕</button></div>';
+    });
+    document.getElementById("rows").innerHTML = html;
+    document.getElementById("today").value = state.today;
+  }
+  function readRows() {
+    state.today = document.getElementById("today").value || state.today;
+    document.querySelectorAll(".goalrow").forEach(function (row) {
+      var g = state.goals[+row.dataset.i];
+      row.querySelectorAll("input").forEach(function (inp) {
+        g[inp.dataset.k] = (inp.type === "number") ? Number(inp.value) : inp.value;
+      });
+    });
+  }
+  function goalCard(g, ro) {
+    return '<div class="card' + (ro ? " ro" : "") + '"><div class="head"><b>' + esc(g.title) + '</b><span class="pill s-' + g.status + '">' + LABEL[g.status] + '</span></div>' +
+      '<div class="bar"><span style="width:' + g.percent + '%"></span></div>' +
+      '<div style="font-size:.88rem;color:var(--muted)">' + g.percent + ' % · ' + (g.daysLeft >= 0 ? g.daysLeft + " jour(s) restants" : "échéance passée") + '</div>' +
+      (g.reminder ? '<div class="reminder">🔔 ' + esc(g.reminder) + '</div>' : "") +
+      (ro ? "" : '<div style="margin-top:8px;font-size:.85rem">Lien en lecture seule : <a href="' + esc(g.shareLink) + '"><code>' + esc(g.shareLink) + '</code></a></div>') +
+      '</div>';
+  }
+  function render() {
+    last = window.sampleLogic(state);
+    var d = last.dashboard;
+    var st = [["Objectifs", d.total], ["Atteints", d.done], ["Dans les temps", d.onTrack], ["En retard", d.behind], ["Dépassés", d.overdue], ["Progression moy.", d.averagePercent + " %"]];
+    document.getElementById("stats").innerHTML = st.map(function (s) { return '<div class="stat"><b>' + s[1] + '</b><span>' + s[0] + '</span></div>'; }).join("");
+    document.getElementById("dashLink").innerHTML =
+      '<div style="font-size:.9rem">Prochaine échéance : ' + (d.nextDeadline ? "<b>" + esc(d.nextDeadline.title) + "</b> le " + d.nextDeadline.date + " (" + d.nextDeadline.daysLeft + " j)" : "aucune") + '</div>' +
+      '<div style="font-size:.9rem;margin-top:6px">Lien du tableau de bord (lecture seule) : <a href="' + esc(d.shareLink) + '"><code>' + esc(d.shareLink) + '</code></a></div>';
+    document.getElementById("out").innerHTML = last.goals.map(function (g) { return goalCard(g, false); }).join("") || '<p class="sub">Aucun objectif.</p>';
+    route();
+  }
+  function route() {
+    var h = location.hash, box = document.getElementById("roView");
+    if (!last || h.indexOf("mode=readonly") < 0) { box.innerHTML = ""; return; }
+    var html = '<h2>Vue partagée (lecture seule) <a href="#" style="font-size:.8rem;font-weight:normal">fermer</a></h2>';
+    if (h.indexOf("#/dashboard/") === 0) {
+      var d = last.dashboard;
+      html += '<div class="card ro">' + d.total + " objectifs · " + d.done + " atteints · progression moyenne " + d.averagePercent + ' %</div>' +
+        last.goals.map(function (g) { return goalCard(g, true); }).join("");
+    } else {
+      var g = last.goals.filter(function (x) { return x.shareLink === h; })[0];
+      html += g ? goalCard(g, true) : '<div class="card ro">Objectif introuvable.</div>';
+    }
+    box.innerHTML = html + '<p class="sub" style="font-size:.85rem">Aucun champ modifiable dans cette vue.</p>';
+    window.scrollTo(0, 0);
+  }
+
+  document.getElementById("run").onclick = function () { readRows(); save(); render(); };
+  document.getElementById("add").onclick = function () {
+    readRows();
+    var n = 1; while (state.goals.some(function (g) { return g.id === "g" + n; })) n++;
+    state.goals.push({ id: "g" + n, title: "Nouvel objectif", start: state.today, deadline: state.today, target: 10, current: 0 });
+    drawRows();
+  };
+  document.getElementById("rows").onclick = function (e) {
+    var i = e.target.getAttribute("data-del");
+    if (i !== null) { readRows(); state.goals.splice(+i, 1); drawRows(); }
+  };
+  document.getElementById("reset").onclick = function () { state = defaults(); save(); drawRows(); render(); };
+  document.getElementById("notify").onclick = function () {
+    var r = last && last.goals.filter(function (g) { return g.reminder; })[0];
+    var msg = r ? r.reminder : "Aucun rappel à envoyer pour le moment.";
+    if ("Notification" in window) {
+      Notification.requestPermission().then(function (p) {
+        if (p === "granted") new Notification("Mes objectifs", { body: msg }); else alert(msg);
+      }).catch(function () { alert(msg); });
+    } else { alert(msg); }
+  };
+  window.addEventListener("hashchange", route);
+  drawRows();
+  render();
+})();
+</script>
+<!-- factory-selftest --><script>/* factory-selftest: runs the sample's own checks in the browser. The checker reads #selftest. */
+(function () {
+  var errors = [];
+  window.addEventListener('error', function (e) { errors.push(String(e.message || e)); });
+  function eq(a, b) { return JSON.stringify(a) === JSON.stringify(b); }
+  window.addEventListener('load', async function () {
+    var box = document.createElement('div');
+    box.id = 'selftest';
+    var tests = window.SAMPLE_TESTS || [], fn = window.sampleLogic, pass = 0, notes = [];
+    if (typeof fn !== 'function' || !tests.length) {
+      box.dataset.result = 'fail';
+      box.textContent = 'Self-test: the page has no sampleLogic or SAMPLE_TESTS';
+    } else {
+      for (var i = 0; i < tests.length; i++) {
+        var t = tests[i];
+        try {
+          var got = await fn(t.input);
+          if (eq(got, t.expect)) pass++;
+          else notes.push('check ' + (i + 1) + ': expected ' + JSON.stringify(t.expect) + ', got ' + JSON.stringify(got));
+        } catch (e) { notes.push('check ' + (i + 1) + ' threw: ' + e.message); }
+      }
+      box.dataset.result = (pass === tests.length && !errors.length) ? 'pass' : 'fail';
+      box.textContent = 'Self-test: ' + pass + ' of ' + tests.length + ' checks passed on the sample data'
+        + (notes.length ? ' (' + notes.join('; ') + ')' : '') + (errors.length ? ' Page errors: ' + errors.join('; ') : '');
+    }
+    box.style.cssText = 'font:12px/1.4 system-ui,sans-serif;color:#667;max-width:760px;margin:32px auto 16px;padding:10px 14px;border-top:1px solid #e3e3ea';
+    document.body.appendChild(box);
+  });
+})();
+</script></body>
+</html>
