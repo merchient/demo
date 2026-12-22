@@ -1,0 +1,385 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Shopify order to Lulu print job, with duplicate check and error alerts</title>
+<style>
+  :root { --accent: #6b4fd8; --ink: #1f2330; --muted: #5d6475; --line: #e3e5ec; --bg: #fafafc; }
+  * { box-sizing: border-box; }
+  body { margin: 0; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif; color: var(--ink); background: var(--bg); line-height: 1.55; }
+  main { max-width: 760px; margin: 0 auto; padding: 32px 20px 48px; }
+  h1 { font-size: 1.6rem; line-height: 1.25; margin: 0 0 8px; }
+  .sub { color: var(--muted); margin: 0 0 28px; }
+  h2 { font-size: 1.1rem; margin: 32px 0 12px; }
+  .card { background: #fff; border: 1px solid var(--line); border-radius: 10px; padding: 18px; }
+  label { display: block; font-size: .85rem; color: var(--muted); margin: 12px 0 4px; }
+  input, select, textarea { width: 100%; font: inherit; padding: 8px 10px; border: 1px solid var(--line); border-radius: 6px; background: #fff; }
+  .grid { display: grid; grid-template-columns: 1fr 1fr; gap: 0 14px; }
+  @media (max-width: 560px) { .grid { grid-template-columns: 1fr; } }
+  fieldset { border: 1px dashed var(--line); border-radius: 8px; padding: 6px 14px 14px; margin: 16px 0 0; }
+  legend { font-size: .85rem; font-weight: 600; padding: 0 6px; }
+  button { font: inherit; border: 0; border-radius: 6px; padding: 10px 18px; cursor: pointer; }
+  .primary { background: var(--accent); color: #fff; font-weight: 600; margin-top: 18px; }
+  .ghost { background: #efecfb; color: var(--accent); margin: 18px 8px 0 0; font-size: .9rem; }
+  .status { display: inline-block; padding: 4px 10px; border-radius: 999px; font-weight: 600; font-size: .9rem; }
+  .s-submit { background: #e3f6ea; color: #17663a; }
+  .s-skipped_duplicate { background: #fff4d6; color: #7a5600; }
+  .s-held { background: #fde6e6; color: #9b1c1c; }
+  .alert { border-left: 4px solid; padding: 8px 12px; margin: 8px 0; border-radius: 4px; background: #fff; }
+  .a-error { border-color: #d64545; }
+  .a-info { border-color: #d6a000; }
+  pre { background: #1f2330; color: #e9e9f2; padding: 14px; border-radius: 8px; overflow-x: auto; font-size: .82rem; }
+  ol li { margin-bottom: 6px; }
+  footer { margin-top: 40px; color: var(--muted); font-size: .85rem; text-align: center; }
+  .muted { color: var(--muted); font-size: .9rem; }
+</style>
+</head>
+<body>
+<main>
+  <h1>Turn a Shopify coloring-book order into a Lulu print job, with duplicate order prevention and error alerts</h1>
+  <p class="sub">A working sample on made-up data. The real build connects to Shopify, Customily, your PDF generator and Lulu's Print API.</p>
+
+  <div class="card">
+    <div class="grid">
+      <div><label for="oid">Shopify order ID</label><input id="oid" value="1001"></div>
+      <div><label for="email">Customer email</label><input id="email" value="parent.a@example.com"></div>
+      <div><label for="ship">Shipping level</label>
+        <select id="ship"><option>MAIL</option><option>GROUND</option><option>EXPEDITED</option></select></div>
+      <div><label for="processed">Orders already sent to Lulu (comma separated)</label><input id="processed" value="0998, 0999"></div>
+    </div>
+
+    <fieldset>
+      <legend>Book</legend>
+      <div class="grid">
+        <div><label for="sku">Product SKU</label>
+          <select id="sku"><option value="CB-SOFT">CB-SOFT (paperback)</option><option value="CB-HARD">CB-HARD (hardcover)</option><option value="CB-OTHER">CB-OTHER (not mapped)</option></select></div>
+        <div><label for="qty">Quantity</label><input id="qty" type="number" value="1"></div>
+        <div><label for="child">Child's name (personalization)</label><input id="child" value="Mia"></div>
+      </div>
+    </fieldset>
+
+    <fieldset>
+      <legend>Ship to</legend>
+      <div class="grid">
+        <div><label for="aname">Name</label><input id="aname" value="Customer A"></div>
+        <div><label for="street">Street</label><input id="street" value="12 Maple Lane"></div>
+        <div><label for="city">City</label><input id="city" value="Springfield"></div>
+        <div><label for="state">State code</label><input id="state" value="OR"></div>
+        <div><label for="post">Postcode</label><input id="post" value="97000"></div>
+        <div><label for="country">Country code</label><input id="country" value="US"></div>
+      </div>
+    </fieldset>
+
+    <button class="primary" id="run">Run</button>
+    <div>
+      <button class="ghost" data-preset="dup">Try: order already sent</button>
+      <button class="ghost" data-preset="bad">Try: missing name and postcode</button>
+    </div>
+  </div>
+
+  <h2>What the automation would do</h2>
+  <div class="card" id="out"><p class="muted">Press Run.</p></div>
+
+  <h2>How the real build works</h2>
+  <ol>
+    <li>A Shopify "order paid" webhook starts the Make scenario, with the Customily personalization attached to each line item.</li>
+    <li>The scenario checks a small data store of order keys and stops if this order was already sent to Lulu.</li>
+    <li>Cover and interior PDFs are rendered from the template with the child's details and saved to private storage.</li>
+    <li>The print job is posted to Lulu's Print API (sandbox first), and the job ID is written back to the Shopify order.</li>
+    <li>Any failed check or API error sends an email alert and holds the order; Lulu's shipping updates write tracking back to Shopify.</li>
+  </ol>
+
+  <footer>Sample by Merchient</footer>
+</main>
+
+<script>
+window.sampleLogic = function (input) {
+  var PACKAGES = {
+    "CB-SOFT": "0850X1100BWSTDPB060UW444MXX",
+    "CB-HARD": "0850X1100BWSTDCW060UW444MXX"
+  };
+  var LEVELS = ["MAIL", "GROUND", "EXPEDITED"];
+  var order = (input && input.order) || {};
+  var processed = ((input && input.processed_order_ids) || []).map(function (x) { return String(x).trim(); });
+  var id = String(order.id == null ? "" : order.id).trim();
+  var key = "shopify-" + id;
+  var already = processed.indexOf(id) !== -1;
+  var dup = { key: key, already_processed: already };
+
+  if (already) {
+    return {
+      status: "skipped_duplicate",
+      duplicate_check: dup,
+      lulu_payload: null,
+      alerts: [{ level: "info", message: "Order " + id + " was already sent to Lulu. Skipped to avoid a second print." }]
+    };
+  }
+
+  var errors = [];
+  var email = String(order.email || "").trim();
+  if (!email) errors.push("Customer email is missing");
+  var items = order.line_items || [];
+  if (items.length === 0) errors.push("Order has no line items");
+  items.forEach(function (it, i) {
+    var n = "Item " + (i + 1) + ": ";
+    if (!PACKAGES[it.sku]) errors.push(n + "unknown SKU \"" + it.sku + "\"");
+    if (!(Number(it.quantity) >= 1)) errors.push(n + "quantity must be at least 1");
+    if (!String(it.child_name || "").trim()) errors.push(n + "child's name is missing");
+  });
+  var a = order.shipping_address || {};
+  ["name", "street1", "city", "postcode", "country_code"].forEach(function (f) {
+    if (!String(a[f] || "").trim()) errors.push("Shipping address: " + f + " is missing");
+  });
+
+  if (errors.length) {
+    return {
+      status: "held",
+      duplicate_check: dup,
+      lulu_payload: null,
+      alerts: errors.map(function (m) { return { level: "error", message: "Order " + id + " held. " + m }; })
+    };
+  }
+
+  var level = LEVELS.indexOf(order.shipping_level) !== -1 ? order.shipping_level : "MAIL";
+  var payload = {
+    external_id: key,
+    contact_email: email,
+    shipping_level: level,
+    shipping_address: {
+      name: String(a.name).trim(),
+      street1: String(a.street1).trim(),
+      city: String(a.city).trim(),
+      state_code: String(a.state_code || "").trim(),
+      postcode: String(a.postcode).trim(),
+      country_code: String(a.country_code).trim().toUpperCase()
+    },
+    line_items: items.map(function (it, i) {
+      var ref = id + "-" + (i + 1);
+      return {
+        external_id: ref,
+        title: String(it.child_name).trim() + "'s Coloring Storybook",
+        pod_package_id: PACKAGES[it.sku],
+        quantity: Number(it.quantity),
+        printable_normalization: {
+          cover: { source_url: "storage://print-files/" + ref + "-cover.pdf" },
+          interior: { source_url: "storage://print-files/" + ref + "-interior.pdf" }
+        }
+      };
+    })
+  };
+  return { status: "submit", duplicate_check: dup, lulu_payload: payload, alerts: [] };
+};
+
+window.SAMPLE_TESTS = [
+  {
+    input: {
+      order: { id: "1001", email: "parent.a@example.com", shipping_level: "MAIL",
+        line_items: [{ sku: "CB-SOFT", quantity: 1, child_name: "Mia" }],
+        shipping_address: { name: "Customer A", street1: "12 Maple Lane", city: "Springfield", state_code: "OR", postcode: "97000", country_code: "US" } },
+      processed_order_ids: ["0998", "0999"]
+    },
+    expect: {
+      status: "submit",
+      duplicate_check: { key: "shopify-1001", already_processed: false },
+      lulu_payload: {
+        external_id: "shopify-1001",
+        contact_email: "parent.a@example.com",
+        shipping_level: "MAIL",
+        shipping_address: { name: "Customer A", street1: "12 Maple Lane", city: "Springfield", state_code: "OR", postcode: "97000", country_code: "US" },
+        line_items: [{
+          external_id: "1001-1",
+          title: "Mia's Coloring Storybook",
+          pod_package_id: "0850X1100BWSTDPB060UW444MXX",
+          quantity: 1,
+          printable_normalization: {
+            cover: { source_url: "storage://print-files/1001-1-cover.pdf" },
+            interior: { source_url: "storage://print-files/1001-1-interior.pdf" }
+          }
+        }]
+      },
+      alerts: []
+    }
+  },
+  {
+    input: {
+      order: { id: "1001", email: "parent.a@example.com", shipping_level: "MAIL",
+        line_items: [{ sku: "CB-SOFT", quantity: 1, child_name: "Mia" }],
+        shipping_address: { name: "Customer A", street1: "12 Maple Lane", city: "Springfield", state_code: "OR", postcode: "97000", country_code: "US" } },
+      processed_order_ids: ["0999", "1001"]
+    },
+    expect: {
+      status: "skipped_duplicate",
+      duplicate_check: { key: "shopify-1001", already_processed: true },
+      lulu_payload: null,
+      alerts: [{ level: "info", message: "Order 1001 was already sent to Lulu. Skipped to avoid a second print." }]
+    }
+  },
+  {
+    input: {
+      order: { id: "1002", email: "parent.b@example.com", shipping_level: "GROUND",
+        line_items: [{ sku: "CB-HARD", quantity: 1, child_name: "  " }],
+        shipping_address: { name: "Customer B", street1: "4 Oak Road", city: "Riverton", state_code: "", postcode: "", country_code: "US" } },
+      processed_order_ids: []
+    },
+    expect: {
+      status: "held",
+      duplicate_check: { key: "shopify-1002", already_processed: false },
+      lulu_payload: null,
+      alerts: [
+        { level: "error", message: "Order 1002 held. Item 1: child's name is missing" },
+        { level: "error", message: "Order 1002 held. Shipping address: postcode is missing" }
+      ]
+    }
+  },
+  {
+    input: {
+      order: { id: "1003", email: "parent.c@example.com", shipping_level: "OVERNIGHT",
+        line_items: [
+          { sku: "CB-HARD", quantity: 2, child_name: "Leo" },
+          { sku: "CB-SOFT", quantity: 1, child_name: "Ava" }
+        ],
+        shipping_address: { name: "Customer C", street1: "9 Birch Court", city: "Lakeside", postcode: "M5V 1A1", country_code: "ca" } },
+      processed_order_ids: []
+    },
+    expect: {
+      status: "submit",
+      duplicate_check: { key: "shopify-1003", already_processed: false },
+      lulu_payload: {
+        external_id: "shopify-1003",
+        contact_email: "parent.c@example.com",
+        shipping_level: "MAIL",
+        shipping_address: { name: "Customer C", street1: "9 Birch Court", city: "Lakeside", state_code: "", postcode: "M5V 1A1", country_code: "CA" },
+        line_items: [
+          {
+            external_id: "1003-1",
+            title: "Leo's Coloring Storybook",
+            pod_package_id: "0850X1100BWSTDCW060UW444MXX",
+            quantity: 2,
+            printable_normalization: {
+              cover: { source_url: "storage://print-files/1003-1-cover.pdf" },
+              interior: { source_url: "storage://print-files/1003-1-interior.pdf" }
+            }
+          },
+          {
+            external_id: "1003-2",
+            title: "Ava's Coloring Storybook",
+            pod_package_id: "0850X1100BWSTDPB060UW444MXX",
+            quantity: 1,
+            printable_normalization: {
+              cover: { source_url: "storage://print-files/1003-2-cover.pdf" },
+              interior: { source_url: "storage://print-files/1003-2-interior.pdf" }
+            }
+          }
+        ]
+      },
+      alerts: []
+    }
+  },
+  {
+    input: {
+      order: { id: "1004", email: "", shipping_level: "MAIL",
+        line_items: [{ sku: "CB-OTHER", quantity: 0, child_name: "Noah" }],
+        shipping_address: { name: "Customer D", street1: "1 Elm Street", city: "Hillview", state_code: "TX", postcode: "75000", country_code: "US" } },
+      processed_order_ids: []
+    },
+    expect: {
+      status: "held",
+      duplicate_check: { key: "shopify-1004", already_processed: false },
+      lulu_payload: null,
+      alerts: [
+        { level: "error", message: "Order 1004 held. Customer email is missing" },
+        { level: "error", message: "Order 1004 held. Item 1: unknown SKU \"CB-OTHER\"" },
+        { level: "error", message: "Order 1004 held. Item 1: quantity must be at least 1" }
+      ]
+    }
+  }
+];
+
+(function () {
+  function $(id) { return document.getElementById(id); }
+  function esc(s) { return String(s).replace(/[&<>"]/g, function (c) { return { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]; }); }
+  var LABELS = { submit: "Ready to submit to Lulu", skipped_duplicate: "Skipped: duplicate order", held: "Held: needs attention" };
+
+  function readForm() {
+    return {
+      order: {
+        id: $("oid").value,
+        email: $("email").value,
+        shipping_level: $("ship").value,
+        line_items: [{ sku: $("sku").value, quantity: Number($("qty").value), child_name: $("child").value }],
+        shipping_address: {
+          name: $("aname").value, street1: $("street").value, city: $("city").value,
+          state_code: $("state").value, postcode: $("post").value, country_code: $("country").value
+        }
+      },
+      processed_order_ids: $("processed").value.split(",").map(function (s) { return s.trim(); }).filter(Boolean)
+    };
+  }
+
+  function render(r) {
+    var h = '<p><span class="status s-' + r.status + '">' + esc(LABELS[r.status] || r.status) + '</span></p>';
+    h += '<p><strong>Duplicate check:</strong> key <code>' + esc(r.duplicate_check.key) + '</code> ' +
+      (r.duplicate_check.already_processed ? 'was found in the sent-orders store.' : 'is new. It is saved after Lulu accepts the job.') + '</p>';
+    if (r.alerts.length) {
+      h += '<p><strong>Alert email that would be sent:</strong></p>';
+      r.alerts.forEach(function (a) { h += '<div class="alert a-' + a.level + '">' + esc(a.message) + '</div>'; });
+    } else {
+      h += '<p><strong>Alerts:</strong> none.</p>';
+    }
+    if (r.lulu_payload) {
+      h += '<p><strong>Print job sent to Lulu (POST /print-jobs/):</strong></p><pre>' + esc(JSON.stringify(r.lulu_payload, null, 2)) + '</pre>';
+    } else {
+      h += '<p class="muted">No print job is sent to Lulu for this order.</p>';
+    }
+    $("out").innerHTML = h;
+  }
+
+  function run() { render(window.sampleLogic(readForm())); }
+
+  $("run").addEventListener("click", run);
+  document.querySelectorAll("[data-preset]").forEach(function (b) {
+    b.addEventListener("click", function () {
+      if (b.getAttribute("data-preset") === "dup") {
+        $("processed").value = "0999, " + $("oid").value.trim();
+      } else {
+        $("child").value = "";
+        $("post").value = "";
+      }
+      run();
+    });
+  });
+  run();
+})();
+</script>
+<!-- factory-selftest --><script>/* factory-selftest: runs the sample's own checks in the browser. The checker reads #selftest. */
+(function () {
+  var errors = [];
+  window.addEventListener('error', function (e) { errors.push(String(e.message || e)); });
+  function eq(a, b) { return JSON.stringify(a) === JSON.stringify(b); }
+  window.addEventListener('load', async function () {
+    var box = document.createElement('div');
+    box.id = 'selftest';
+    var tests = window.SAMPLE_TESTS || [], fn = window.sampleLogic, pass = 0, notes = [];
+    if (typeof fn !== 'function' || !tests.length) {
+      box.dataset.result = 'fail';
+      box.textContent = 'Self-test: the page has no sampleLogic or SAMPLE_TESTS';
+    } else {
+      for (var i = 0; i < tests.length; i++) {
+        var t = tests[i];
+        try {
+          var got = await fn(t.input);
+          if (eq(got, t.expect)) pass++;
+          else notes.push('check ' + (i + 1) + ': expected ' + JSON.stringify(t.expect) + ', got ' + JSON.stringify(got));
+        } catch (e) { notes.push('check ' + (i + 1) + ' threw: ' + e.message); }
+      }
+      box.dataset.result = (pass === tests.length && !errors.length) ? 'pass' : 'fail';
+      box.textContent = 'Self-test: ' + pass + ' of ' + tests.length + ' checks passed on the sample data'
+        + (notes.length ? ' (' + notes.join('; ') + ')' : '') + (errors.length ? ' Page errors: ' + errors.join('; ') : '');
+    }
+    box.style.cssText = 'font:12px/1.4 system-ui,sans-serif;color:#667;max-width:760px;margin:32px auto 16px;padding:10px 14px;border-top:1px solid #e3e3ea';
+    document.body.appendChild(box);
+  });
+})();
+</script></body>
+</html>
