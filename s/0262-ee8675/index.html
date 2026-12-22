@@ -1,0 +1,264 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Instant replies and lead capture for Instagram and WhatsApp</title>
+<style>
+  :root { --accent: #c2410c; --ink: #1f2328; --muted: #5b6470; --line: #e3e6ea; --bg: #fafaf9; }
+  * { box-sizing: border-box; }
+  body { margin: 0; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif; color: var(--ink); background: var(--bg); line-height: 1.55; }
+  main { max-width: 760px; margin: 0 auto; padding: 40px 20px 24px; }
+  h1 { font-size: 1.7rem; line-height: 1.25; margin: 0 0 8px; }
+  .lede { color: var(--muted); margin: 0 0 32px; }
+  h2 { font-size: 1.1rem; margin: 32px 0 12px; }
+  .card { background: #fff; border: 1px solid var(--line); border-radius: 12px; padding: 20px; }
+  label { display: block; font-weight: 600; font-size: .9rem; margin: 14px 0 6px; }
+  label:first-child { margin-top: 0; }
+  select, input, textarea { width: 100%; font: inherit; padding: 10px 12px; border: 1px solid var(--line); border-radius: 8px; background: #fff; }
+  textarea { min-height: 90px; resize: vertical; }
+  .examples { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 10px; }
+  .examples button { font: inherit; font-size: .82rem; padding: 5px 10px; border-radius: 999px; border: 1px solid var(--line); background: #fff; cursor: pointer; color: var(--muted); }
+  .run { margin-top: 18px; font: inherit; font-weight: 600; background: var(--accent); color: #fff; border: 0; border-radius: 8px; padding: 11px 22px; cursor: pointer; }
+  .run:hover { filter: brightness(1.08); }
+  .bubble { border-radius: 12px; padding: 12px 14px; margin: 6px 0 16px; background: #fff7ed; border: 1px solid #fed7aa; white-space: pre-wrap; }
+  .tag { font-size: .78rem; text-transform: uppercase; letter-spacing: .04em; color: var(--muted); font-weight: 600; }
+  table { width: 100%; border-collapse: collapse; font-size: .95rem; }
+  td { padding: 8px 6px; border-top: 1px solid var(--line); vertical-align: top; }
+  td:first-child { color: var(--muted); width: 38%; }
+  .pill { display: inline-block; padding: 2px 10px; border-radius: 999px; font-size: .82rem; font-weight: 600; }
+  .ok { background: #dcfce7; color: #166534; }
+  .wait { background: #fef3c7; color: #92400e; }
+  ol li { margin-bottom: 8px; }
+  footer { text-align: center; color: var(--muted); font-size: .85rem; padding: 24px 0 40px; }
+</style>
+</head>
+<body>
+<main>
+  <h1>Send an instant reply using prepared answers, then collect contact details</h1>
+  <p class="lede">A working sample on made-up data. The real build connects to Instagram (comments and DMs), WhatsApp Business and your lead sheet.</p>
+
+  <div class="card">
+    <label for="channel">Where the message came in</label>
+    <select id="channel">
+      <option value="instagram_comment">Instagram comment</option>
+      <option value="instagram_dm">Instagram DM</option>
+      <option value="whatsapp" selected>WhatsApp message</option>
+    </select>
+    <label for="handle">Sender handle / name</label>
+    <input id="handle" value="Lead A">
+    <label for="text">Their message</label>
+    <textarea id="text">Hi, can I book an appointment for Saturday?</textarea>
+    <div class="examples" id="examples"></div>
+    <button class="run" id="run">Run</button>
+  </div>
+
+  <h2>What the automation does</h2>
+  <div class="card" id="out"></div>
+
+  <h2>How the real build works</h2>
+  <ol>
+    <li>Instagram comments and DMs arrive through the Instagram API webhook; WhatsApp messages through the WhatsApp Business API.</li>
+    <li>Each message is matched to your prepared answers (bookings, prices, opening hours, location, general) and the reply is sent within seconds. Comments get a short public reply plus a DM.</li>
+    <li>The bot asks follow-up questions until it has the person's name and email, then asks the next useful question for that topic.</li>
+    <li>Every conversation becomes a lead row in your sheet or CRM with channel, interest and status, so you only step in for hot leads.</li>
+    <li>Separately, a content calendar publishes your scheduled posts to Instagram at the set times.</li>
+  </ol>
+</main>
+<footer>Sample by Merchient</footer>
+
+<script>
+window.sampleLogic = function (input) {
+  var channel = input.channel;
+  var handle = String(input.handle || "").trim() || "unknown";
+  var text = String(input.text || "");
+  var lower = text.toLowerCase();
+
+  var rules = [
+    { intent: "booking", words: ["book", "appointment", "slot", "reserve"] },
+    { intent: "price", words: ["price", "cost", "how much"] },
+    { intent: "hours", words: ["open", "hours", "timing", "close"] },
+    { intent: "location", words: ["where", "address", "location"] }
+  ];
+  var answers = {
+    booking: "Happy to book you in! We have slots most weekdays.",
+    price: "Thanks for asking! Prices depend on the size and type of order, so we'll send you our full price list.",
+    hours: "We're open Monday to Saturday, 10am to 7pm, and closed on Sundays.",
+    location: "You'll find us at 12 Sample Street, Northwind Market, ground floor.",
+    general: "Thanks for reaching out! A team member will get back to you shortly."
+  };
+  var nextQuestion = {
+    booking: "Which day and time suit you best?",
+    price: "Which product or service are you interested in?",
+    hours: "Would you like us to hold a slot for your visit?",
+    location: "Would you like directions sent to your email?",
+    general: "What can we help you with today?"
+  };
+
+  var intent = "general";
+  for (var i = 0; i < rules.length; i++) {
+    var hit = rules[i].words.some(function (w) { return lower.indexOf(w) !== -1; });
+    if (hit) { intent = rules[i].intent; break; }
+  }
+
+  var em = text.match(/[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}/);
+  var email = em ? em[0].toLowerCase() : null;
+  var nm = text.match(/(?:my name is|this is)\s+([a-z]+)/i);
+  var name = nm ? nm[1].charAt(0).toUpperCase() + nm[1].slice(1).toLowerCase() : null;
+
+  var replyChannel, followUpChannel, reply;
+  if (channel === "instagram_comment") {
+    replyChannel = "Public comment reply";
+    followUpChannel = "Instagram DM";
+    reply = "@" + handle + " " + answers[intent] + " We've sent you a DM with more details.";
+  } else if (channel === "instagram_dm") {
+    replyChannel = followUpChannel = "Instagram DM";
+    reply = answers[intent];
+  } else {
+    replyChannel = followUpChannel = "WhatsApp chat";
+    reply = answers[intent];
+  }
+
+  var followUp;
+  if (!email && !name) followUp = "Could you share your name and email so we can send you the details?";
+  else if (!email) followUp = "Thanks, " + name + "! What's the best email to send the details to?";
+  else followUp = nextQuestion[intent];
+
+  return {
+    intent: intent,
+    replyChannel: replyChannel,
+    reply: reply,
+    followUpChannel: followUpChannel,
+    followUp: followUp,
+    lead: {
+      channel: channel,
+      handle: handle,
+      name: name,
+      email: email,
+      interest: intent,
+      status: email ? "Contact captured" : "Awaiting contact details"
+    }
+  };
+};
+
+window.SAMPLE_TESTS = [
+  {
+    input: { channel: "whatsapp", handle: "Lead A", text: "Hi, can I book an appointment for Saturday?" },
+    expect: {
+      intent: "booking", replyChannel: "WhatsApp chat",
+      reply: "Happy to book you in! We have slots most weekdays.",
+      followUpChannel: "WhatsApp chat",
+      followUp: "Could you share your name and email so we can send you the details?",
+      lead: { channel: "whatsapp", handle: "Lead A", name: null, email: null, interest: "booking", status: "Awaiting contact details" }
+    }
+  },
+  {
+    input: { channel: "instagram_comment", handle: "northwind_fan", text: "How much is the gift box?" },
+    expect: {
+      intent: "price", replyChannel: "Public comment reply",
+      reply: "@northwind_fan Thanks for asking! Prices depend on the size and type of order, so we'll send you our full price list. We've sent you a DM with more details.",
+      followUpChannel: "Instagram DM",
+      followUp: "Could you share your name and email so we can send you the details?",
+      lead: { channel: "instagram_comment", handle: "northwind_fan", name: null, email: null, interest: "price", status: "Awaiting contact details" }
+    }
+  },
+  {
+    input: { channel: "instagram_dm", handle: "lead.b", text: "My name is sam, what time do you open? You can email sam@example.com" },
+    expect: {
+      intent: "hours", replyChannel: "Instagram DM",
+      reply: "We're open Monday to Saturday, 10am to 7pm, and closed on Sundays.",
+      followUpChannel: "Instagram DM",
+      followUp: "Would you like us to hold a slot for your visit?",
+      lead: { channel: "instagram_dm", handle: "lead.b", name: "Sam", email: "sam@example.com", interest: "hours", status: "Contact captured" }
+    }
+  },
+  {
+    input: { channel: "whatsapp", handle: "Lead C", text: "This is Ravi, where are you located?" },
+    expect: {
+      intent: "location", replyChannel: "WhatsApp chat",
+      reply: "You'll find us at 12 Sample Street, Northwind Market, ground floor.",
+      followUpChannel: "WhatsApp chat",
+      followUp: "Thanks, Ravi! What's the best email to send the details to?",
+      lead: { channel: "whatsapp", handle: "Lead C", name: "Ravi", email: null, interest: "location", status: "Awaiting contact details" }
+    }
+  },
+  {
+    input: { channel: "whatsapp", handle: "  ", text: "" },
+    expect: {
+      intent: "general", replyChannel: "WhatsApp chat",
+      reply: "Thanks for reaching out! A team member will get back to you shortly.",
+      followUpChannel: "WhatsApp chat",
+      followUp: "Could you share your name and email so we can send you the details?",
+      lead: { channel: "whatsapp", handle: "unknown", name: null, email: null, interest: "general", status: "Awaiting contact details" }
+    }
+  }
+];
+
+(function () {
+  function $(id) { return document.getElementById(id); }
+  function esc(s) { return String(s == null ? "—" : s).replace(/[&<>"]/g, function (c) { return { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]; }); }
+  var labels = { booking: "Booking", price: "Price question", hours: "Opening hours", location: "Location", general: "General" };
+  var chLabels = { instagram_comment: "Instagram comment", instagram_dm: "Instagram DM", whatsapp: "WhatsApp" };
+
+  function render() {
+    var r = window.sampleLogic({ channel: $("channel").value, handle: $("handle").value, text: $("text").value });
+    var L = r.lead;
+    $("out").innerHTML =
+      '<div class="tag">1 · Instant reply · ' + esc(r.replyChannel) + '</div>' +
+      '<div class="bubble">' + esc(r.reply) + '</div>' +
+      '<div class="tag">2 · Follow-up question · ' + esc(r.followUpChannel) + '</div>' +
+      '<div class="bubble">' + esc(r.followUp) + '</div>' +
+      '<div class="tag">3 · Lead record saved</div>' +
+      '<table>' +
+      '<tr><td>Channel</td><td>' + esc(chLabels[L.channel] || L.channel) + '</td></tr>' +
+      '<tr><td>Handle</td><td>' + esc(L.handle) + '</td></tr>' +
+      '<tr><td>Name</td><td>' + esc(L.name) + '</td></tr>' +
+      '<tr><td>Email</td><td>' + esc(L.email) + '</td></tr>' +
+      '<tr><td>Interest</td><td>' + esc(labels[L.interest]) + '</td></tr>' +
+      '<tr><td>Status</td><td><span class="pill ' + (L.email ? "ok" : "wait") + '">' + esc(L.status) + '</span></td></tr>' +
+      '</table>';
+  }
+
+  var ex = $("examples");
+  window.SAMPLE_TESTS.slice(0, 4).forEach(function (t, i) {
+    var b = document.createElement("button");
+    b.type = "button";
+    b.textContent = "Example " + (i + 1) + ": " + chLabels[t.input.channel];
+    b.onclick = function () { $("channel").value = t.input.channel; $("handle").value = t.input.handle; $("text").value = t.input.text; render(); };
+    ex.appendChild(b);
+  });
+  $("run").onclick = render;
+  render();
+})();
+</script>
+<!-- factory-selftest --><script>/* factory-selftest: runs the sample's own checks in the browser. The checker reads #selftest. */
+(function () {
+  var errors = [];
+  window.addEventListener('error', function (e) { errors.push(String(e.message || e)); });
+  function eq(a, b) { return JSON.stringify(a) === JSON.stringify(b); }
+  window.addEventListener('load', async function () {
+    var box = document.createElement('div');
+    box.id = 'selftest';
+    var tests = window.SAMPLE_TESTS || [], fn = window.sampleLogic, pass = 0, notes = [];
+    if (typeof fn !== 'function' || !tests.length) {
+      box.dataset.result = 'fail';
+      box.textContent = 'Self-test: the page has no sampleLogic or SAMPLE_TESTS';
+    } else {
+      for (var i = 0; i < tests.length; i++) {
+        var t = tests[i];
+        try {
+          var got = await fn(t.input);
+          if (eq(got, t.expect)) pass++;
+          else notes.push('check ' + (i + 1) + ': expected ' + JSON.stringify(t.expect) + ', got ' + JSON.stringify(got));
+        } catch (e) { notes.push('check ' + (i + 1) + ' threw: ' + e.message); }
+      }
+      box.dataset.result = (pass === tests.length && !errors.length) ? 'pass' : 'fail';
+      box.textContent = 'Self-test: ' + pass + ' of ' + tests.length + ' checks passed on the sample data'
+        + (notes.length ? ' (' + notes.join('; ') + ')' : '') + (errors.length ? ' Page errors: ' + errors.join('; ') : '');
+    }
+    box.style.cssText = 'font:12px/1.4 system-ui,sans-serif;color:#667;max-width:760px;margin:32px auto 16px;padding:10px 14px;border-top:1px solid #e3e3ea';
+    document.body.appendChild(box);
+  });
+})();
+</script></body>
+</html>
