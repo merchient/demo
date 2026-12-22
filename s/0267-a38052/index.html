@@ -1,0 +1,255 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Customer support and appointment booking agent – sample</title>
+<style>
+  :root { --accent: #2f6f6a; --bg: #f7f8f7; --line: #dfe3e1; --text: #1f2624; --muted: #5d6865; }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--text);
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif; line-height: 1.55; }
+  main { max-width: 760px; margin: 0 auto; padding: 40px 20px 24px; }
+  h1 { font-size: 1.6rem; margin: 0 0 6px; line-height: 1.3; }
+  .lede { color: var(--muted); margin: 0 0 28px; }
+  .card { background: #fff; border: 1px solid var(--line); border-radius: 12px; padding: 20px; margin-bottom: 20px; }
+  label { display: block; font-weight: 600; font-size: .9rem; margin-bottom: 6px; }
+  textarea, input { width: 100%; font: inherit; padding: 10px 12px; border: 1px solid var(--line); border-radius: 8px; background: #fff; }
+  textarea { min-height: 90px; resize: vertical; }
+  .row { display: flex; gap: 12px; flex-wrap: wrap; align-items: flex-end; margin-top: 14px; }
+  .row > div { flex: 1 1 180px; }
+  button { font: inherit; font-weight: 600; border: 0; border-radius: 8px; padding: 10px 20px; background: var(--accent); color: #fff; cursor: pointer; }
+  button:hover { filter: brightness(1.1); }
+  .chips { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 12px; }
+  .chip { background: #eef4f3; color: var(--accent); border: 1px solid #cfe0de; padding: 5px 10px; border-radius: 999px; font-size: .85rem; font-weight: 500; }
+  .meta { display: flex; gap: 8px; flex-wrap: wrap; margin-bottom: 12px; }
+  .tag { font-size: .8rem; padding: 3px 9px; border-radius: 999px; background: #eef1f0; color: var(--muted); }
+  .tag.accent { background: var(--accent); color: #fff; }
+  .bubble { background: #eef4f3; border-left: 3px solid var(--accent); padding: 12px 14px; border-radius: 8px; margin-bottom: 14px; }
+  pre { background: #1f2624; color: #e6efed; padding: 14px; border-radius: 8px; overflow-x: auto; font-size: .85rem; margin: 0; }
+  h2 { font-size: 1.1rem; margin: 0 0 10px; }
+  ol { padding-left: 20px; margin: 0; } li { margin-bottom: 6px; }
+  footer { text-align: center; color: var(--muted); font-size: .85rem; padding: 20px; }
+</style>
+</head>
+<body>
+<main>
+  <h1>Answer customer messages and book appointments automatically</h1>
+  <p class="lede">A working sample on made-up data. The real build connects to your website chat or inbox, your booking calendar and your helpdesk.</p>
+
+  <div class="card">
+    <label for="msg">Customer message</label>
+    <textarea id="msg">Hi, can I book a cleaning on Thursday at 2pm? My email is lee@example.com</textarea>
+    <div class="row">
+      <div><label for="today">Today's date</label><input id="today" type="date" value="2026-12-22"></div>
+      <div style="flex:0 0 auto"><button id="run">Run</button></div>
+    </div>
+    <div class="chips" id="chips"></div>
+  </div>
+
+  <div class="card" id="out">
+    <h2>What the agent does</h2>
+    <div class="meta" id="meta"></div>
+    <div class="bubble" id="reply"></div>
+    <label>Record created</label>
+    <pre id="record"></pre>
+  </div>
+
+  <div class="card">
+    <h2>How the real build works</h2>
+    <ol>
+      <li>New messages arrive from your website chat, email inbox or WhatsApp Business and are sent to the agent.</li>
+      <li>An AI model reads the message and picks the intent: book, cancel, question, or needs a person.</li>
+      <li>For bookings, the agent checks real free slots in your calendar (for example Google Calendar or Calendly) and creates the appointment.</li>
+      <li>Complaints and refunds open a ticket in your helpdesk with high priority, so a person replies.</li>
+      <li>Every reply and record is logged so you can review and adjust the rules over time.</li>
+    </ol>
+  </div>
+</main>
+<footer>Sample by Merchient</footer>
+
+<script>
+(function () {
+  var DAYS = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"];
+  var HOURS_TEXT = "We're open Monday to Saturday, 9am to 5pm.";
+
+  function addDays(iso, n) {
+    var p = iso.split("-").map(Number);
+    return new Date(Date.UTC(p[0], p[1] - 1, p[2] + n)).toISOString().slice(0, 10);
+  }
+  function dow(iso) { return new Date(iso + "T00:00:00Z").getUTCDay(); }
+  function has(text, words) { for (var i = 0; i < words.length; i++) if (text.indexOf(words[i]) !== -1) return true; return false; }
+  function pad(n) { return (n < 10 ? "0" : "") + n; }
+
+  window.sampleLogic = function (input) {
+    var raw = String((input && input.message) || "");
+    var text = raw.toLowerCase();
+    var today = (input && input.today) || "2026-12-22";
+    var emailMatch = raw.match(/[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}/);
+    var email = emailMatch ? emailMatch[0] : null;
+
+    if (has(text, ["refund", "complaint", "unacceptable", "human", "manager"])) {
+      return { intent: "escalate", status: "handed_off",
+        reply: "I'm sorry about this. I've passed your message to a team member who will reply within one business day.",
+        record: { type: "ticket", queue: "Human support", priority: "high", customer_email: email } };
+    }
+
+    if (has(text, ["cancel"])) {
+      return { intent: "cancel", status: "logged",
+        reply: email
+          ? "Done. I've logged a cancellation request for the booking under " + email + ". You'll get a confirmation shortly."
+          : "I can cancel that for you. Please reply with the email you booked with.",
+        record: { type: "cancellation", customer_email: email } };
+    }
+
+    if (has(text, ["book", "appointment", "schedule"])) {
+      var service = "General appointment";
+      if (has(text, ["cleaning"])) service = "Cleaning";
+      else if (has(text, ["consultation"])) service = "Consultation";
+      else if (has(text, ["check-up", "checkup"])) service = "Check-up";
+
+      var date = null;
+      if (text.indexOf("tomorrow") !== -1) date = addDays(today, 1);
+      else if (text.indexOf("today") !== -1) date = today;
+      else {
+        for (var d = 0; d < 7; d++) {
+          if (text.indexOf(DAYS[d].toLowerCase()) !== -1) {
+            var delta = (d - dow(today) + 7) % 7;
+            if (delta === 0) delta = 7;
+            date = addDays(today, delta);
+            break;
+          }
+        }
+      }
+
+      var time = null, hour = null;
+      var m = text.match(/\b(\d{1,2})(?::(\d{2}))?\s*(am|pm)\b/);
+      if (m) {
+        hour = Number(m[1]) % 12 + (m[3] === "pm" ? 12 : 0);
+        time = pad(hour) + ":" + (m[2] || "00");
+      } else {
+        var m2 = text.match(/\b(\d{1,2}):(\d{2})\b/);
+        if (m2) { hour = Number(m2[1]); time = pad(hour) + ":" + m2[2]; }
+      }
+
+      var missing = [];
+      if (!date) missing.push("day");
+      if (!time) missing.push("time");
+      if (missing.length) {
+        return { intent: "book", status: "needs_info",
+          reply: "Happy to book your " + service.toLowerCase() + ". Could you tell me the " + missing.join(" and ") + "? " + HOURS_TEXT,
+          record: null };
+      }
+
+      var day = DAYS[dow(date)];
+      if (dow(date) === 0 || hour < 9 || hour >= 17) {
+        return { intent: "book", status: "outside_hours",
+          reply: "Sorry, we can't book " + day + " at " + time + ". " + HOURS_TEXT + " Would another time work?",
+          record: null };
+      }
+
+      return { intent: "book", status: "confirmed",
+        reply: "You're booked for " + service + " on " + day + " " + date + " at " + time + ". A confirmation will go to " + (email || "the email on file") + ".",
+        record: { type: "appointment", service: service, date: date, day: day, time: time, customer_email: email } };
+    }
+
+    if (has(text, ["hours", "open", "close"])) {
+      return { intent: "hours", status: "answered",
+        reply: HOURS_TEXT + " Would you like me to book an appointment?", record: null };
+    }
+
+    return { intent: "other", status: "handed_off",
+      reply: "Thanks for your message. I've passed it to the team and someone will get back to you.",
+      record: { type: "ticket", queue: "General", priority: "normal", customer_email: email } };
+  };
+
+  window.SAMPLE_TESTS = [
+    { input: { message: "Hi, can I book a cleaning on Thursday at 2pm? My email is lee@example.com", today: "2026-12-22" },
+      expect: { intent: "book", status: "confirmed",
+        reply: "You're booked for Cleaning on Thursday 2026-12-24 at 14:00. A confirmation will go to lee@example.com.",
+        record: { type: "appointment", service: "Cleaning", date: "2026-12-24", day: "Thursday", time: "14:00", customer_email: "lee@example.com" } } },
+    { input: { message: "I'd like to schedule a consultation tomorrow", today: "2026-12-22" },
+      expect: { intent: "book", status: "needs_info",
+        reply: "Happy to book your consultation. Could you tell me the time? We're open Monday to Saturday, 9am to 5pm.",
+        record: null } },
+    { input: { message: "Can I book an appointment Sunday at 10am?", today: "2026-12-22" },
+      expect: { intent: "book", status: "outside_hours",
+        reply: "Sorry, we can't book Sunday at 10:00. We're open Monday to Saturday, 9am to 5pm. Would another time work?",
+        record: null } },
+    { input: { message: "What are your opening hours?", today: "2026-12-22" },
+      expect: { intent: "hours", status: "answered",
+        reply: "We're open Monday to Saturday, 9am to 5pm. Would you like me to book an appointment?", record: null } },
+    { input: { message: "This is the second time my order was wrong, I want a refund.", today: "2026-12-22" },
+      expect: { intent: "escalate", status: "handed_off",
+        reply: "I'm sorry about this. I've passed your message to a team member who will reply within one business day.",
+        record: { type: "ticket", queue: "Human support", priority: "high", customer_email: null } } },
+    { input: { message: "Please cancel my appointment, it's under sam@example.com", today: "2026-12-22" },
+      expect: { intent: "cancel", status: "logged",
+        reply: "Done. I've logged a cancellation request for the booking under sam@example.com. You'll get a confirmation shortly.",
+        record: { type: "cancellation", customer_email: "sam@example.com" } } }
+  ];
+
+  var EXAMPLES = [
+    "Hi, can I book a cleaning on Thursday at 2pm? My email is lee@example.com",
+    "I'd like to schedule a consultation tomorrow",
+    "Can I book an appointment Sunday at 10am?",
+    "What are your opening hours?",
+    "This is the second time my order was wrong, I want a refund.",
+    "Please cancel my appointment, it's under sam@example.com"
+  ];
+
+  function run() {
+    var out = window.sampleLogic({ message: document.getElementById("msg").value, today: document.getElementById("today").value || "2026-12-22" });
+    var meta = document.getElementById("meta");
+    meta.innerHTML = "";
+    [["Intent: " + out.intent, true], ["Status: " + out.status, false]].forEach(function (t) {
+      var s = document.createElement("span"); s.className = "tag" + (t[1] ? " accent" : ""); s.textContent = t[0]; meta.appendChild(s);
+    });
+    document.getElementById("reply").textContent = out.reply;
+    document.getElementById("record").textContent = out.record ? JSON.stringify(out.record, null, 2) : "No record. Reply only.";
+  }
+
+  function init() {
+    var chips = document.getElementById("chips");
+    EXAMPLES.forEach(function (ex) {
+      var c = document.createElement("button"); c.type = "button"; c.className = "chip"; c.textContent = ex.length > 38 ? ex.slice(0, 36) + "…" : ex;
+      c.addEventListener("click", function () { document.getElementById("msg").value = ex; run(); });
+      chips.appendChild(c);
+    });
+    document.getElementById("run").addEventListener("click", run);
+    run();
+  }
+  if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", init); else init();
+})();
+</script>
+<!-- factory-selftest --><script>/* factory-selftest: runs the sample's own checks in the browser. The checker reads #selftest. */
+(function () {
+  var errors = [];
+  window.addEventListener('error', function (e) { errors.push(String(e.message || e)); });
+  function eq(a, b) { return JSON.stringify(a) === JSON.stringify(b); }
+  window.addEventListener('load', async function () {
+    var box = document.createElement('div');
+    box.id = 'selftest';
+    var tests = window.SAMPLE_TESTS || [], fn = window.sampleLogic, pass = 0, notes = [];
+    if (typeof fn !== 'function' || !tests.length) {
+      box.dataset.result = 'fail';
+      box.textContent = 'Self-test: the page has no sampleLogic or SAMPLE_TESTS';
+    } else {
+      for (var i = 0; i < tests.length; i++) {
+        var t = tests[i];
+        try {
+          var got = await fn(t.input);
+          if (eq(got, t.expect)) pass++;
+          else notes.push('check ' + (i + 1) + ': expected ' + JSON.stringify(t.expect) + ', got ' + JSON.stringify(got));
+        } catch (e) { notes.push('check ' + (i + 1) + ' threw: ' + e.message); }
+      }
+      box.dataset.result = (pass === tests.length && !errors.length) ? 'pass' : 'fail';
+      box.textContent = 'Self-test: ' + pass + ' of ' + tests.length + ' checks passed on the sample data'
+        + (notes.length ? ' (' + notes.join('; ') + ')' : '') + (errors.length ? ' Page errors: ' + errors.join('; ') : '');
+    }
+    box.style.cssText = 'font:12px/1.4 system-ui,sans-serif;color:#667;max-width:760px;margin:32px auto 16px;padding:10px 14px;border-top:1px solid #e3e3ea';
+    document.body.appendChild(box);
+  });
+})();
+</script></body>
+</html>
