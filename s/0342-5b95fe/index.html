@@ -1,0 +1,213 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Lead assistant: qualify the prospect and book the call</title>
+<style>
+  :root { --accent: #2f6f5e; --ink: #1d2327; --muted: #5d676e; --line: #dde3e6; --bg: #f7f9f9; }
+  * { box-sizing: border-box; }
+  body { margin: 0; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif; color: var(--ink); background: var(--bg); line-height: 1.55; }
+  main { max-width: 760px; margin: 0 auto; padding: 40px 20px 24px; }
+  h1 { font-size: 1.7rem; margin: 0 0 6px; line-height: 1.25; }
+  .sub { color: var(--muted); margin: 0 0 28px; }
+  .card { background: #fff; border: 1px solid var(--line); border-radius: 10px; padding: 20px; margin-bottom: 22px; }
+  label { display: block; font-weight: 600; margin: 0 0 6px; font-size: .95rem; }
+  .hint { font-weight: 400; color: var(--muted); font-size: .85rem; }
+  textarea, input { width: 100%; font: inherit; padding: 10px 12px; border: 1px solid var(--line); border-radius: 8px; margin-bottom: 16px; }
+  textarea { min-height: 110px; resize: vertical; }
+  button { background: var(--accent); color: #fff; border: 0; border-radius: 8px; padding: 11px 22px; font: inherit; font-weight: 600; cursor: pointer; }
+  button:hover { opacity: .92; }
+  .presets { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 14px; }
+  .presets button { background: #eef4f2; color: var(--accent); padding: 6px 12px; font-size: .85rem; font-weight: 500; }
+  .bubble { background: #eef4f2; border-left: 4px solid var(--accent); padding: 14px 16px; border-radius: 8px; margin: 8px 0 18px; }
+  .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 10px; }
+  .field { border: 1px solid var(--line); border-radius: 8px; padding: 10px 12px; }
+  .field span { display: block; font-size: .78rem; color: var(--muted); text-transform: uppercase; letter-spacing: .04em; }
+  .field b { font-weight: 600; word-break: break-word; }
+  .tier-hot { color: #b2462e; } .tier-warm { color: #a27207; } .tier-cold { color: #3c6e9a; }
+  h2 { font-size: 1.15rem; margin: 0 0 12px; }
+  ol { padding-left: 20px; margin: 0; } li { margin-bottom: 6px; }
+  footer { text-align: center; color: var(--muted); font-size: .85rem; padding: 10px 0 30px; }
+</style>
+</head>
+<body>
+<main>
+  <h1>AI assistant that qualifies sales leads and books the appointment</h1>
+  <p class="sub">A working sample on made-up data. The real build connects to your chat widget, an LLM, your CRM and Google Calendar or Calendly.</p>
+
+  <div class="card">
+    <div class="presets">
+      <button type="button" data-p="0">Hot lead</button>
+      <button type="button" data-p="1">Warm lead</button>
+      <button type="button" data-p="2">Just browsing</button>
+      <button type="button" data-p="3">Calendar full</button>
+    </div>
+    <label for="msg">Prospect's message</label>
+    <textarea id="msg"></textarea>
+    <label for="slots">Open calendar slots <span class="hint">(comma separated, e.g. Tue 09:30)</span></label>
+    <input id="slots">
+    <button id="run" type="button">Run assistant</button>
+  </div>
+
+  <div class="card" id="out">
+    <h2>What the assistant does</h2>
+    <label>Reply sent to the prospect</label>
+    <div class="bubble" id="reply"></div>
+    <div class="grid" id="fields"></div>
+  </div>
+
+  <div class="card">
+    <h2>How the real build works</h2>
+    <ol>
+      <li>The chat widget on the site (or WhatsApp / Messenger) passes each message to the assistant.</li>
+      <li>An LLM extracts service, budget, timeline and email; the scoring rule above decides hot, warm or cold.</li>
+      <li>Live free/busy times come from Google Calendar or Calendly, and the best slot matching the prospect's preference is held.</li>
+      <li>On "YES", the event and invite are created and the lead, score and transcript are saved to the CRM (HubSpot, GoHighLevel or similar).</li>
+      <li>Cold leads get follow-up questions and land in a nurture list instead of the calendar.</li>
+    </ol>
+  </div>
+</main>
+<footer>Sample by Merchient</footer>
+
+<script>
+window.sampleLogic = function (input) {
+  var raw = String((input && input.message) || "");
+  var m = raw.toLowerCase();
+  var slots = (input && input.slots) || [];
+
+  var service = null;
+  if (/chatbot/.test(m)) service = "Chatbot";
+  else if (/voice/.test(m)) service = "Voice agent";
+  else if (/booking|appointment|calendar/.test(m)) service = "Booking assistant";
+  else if (/automation|workflow/.test(m)) service = "Workflow automation";
+
+  var budget = null;
+  var b = m.match(/\$\s?(\d[\d,]*)(\s?k)?/);
+  if (b) { budget = parseInt(b[1].replace(/,/g, ""), 10); if (b[2]) budget = budget * 1000; }
+
+  var timeline = null;
+  if (/asap|urgent|this week/.test(m)) timeline = "this week";
+  else if (/this month|next week/.test(m)) timeline = "this month";
+  else if (/next month|next quarter/.test(m)) timeline = "later";
+
+  var em = raw.match(/[a-z0-9._%+-]+@[a-z0-9.-]+\.[a-z]{2,}/i);
+  var email = em ? em[0] : null;
+
+  var wantsCall = /\b(call|meet|demo|book|appointment|schedule|talk)/.test(m);
+
+  var score = 0;
+  if (service) score += 25;
+  if (budget !== null) { if (budget >= 5000) score += 30; else if (budget >= 1000) score += 15; }
+  if (timeline === "this week") score += 25; else if (timeline === "this month") score += 15; else if (timeline === "later") score += 5;
+  if (email) score += 10;
+  if (wantsCall) score += 10;
+  if (score > 100) score = 100;
+  var tier = score >= 60 ? "hot" : score >= 30 ? "warm" : "cold";
+
+  var dayMap = { monday: "Mon", tuesday: "Tue", wednesday: "Wed", thursday: "Thu", friday: "Fri", saturday: "Sat", sunday: "Sun" };
+  var day = null;
+  for (var k in dayMap) { if (m.indexOf(k) !== -1) { day = dayMap[k]; break; } }
+  var tod = m.indexOf("morning") !== -1 ? "morning" : m.indexOf("afternoon") !== -1 ? "afternoon" : null;
+
+  function hourOf(s) { var t = String(s).split(" ")[1] || "0:00"; return parseInt(t.split(":")[0], 10); }
+  function todOk(s) { if (!tod) return true; var h = hourOf(s); return tod === "morning" ? h < 12 : h >= 12; }
+
+  var slot = null;
+  if (tier !== "cold" && slots.length) {
+    var pick = slots.filter(function (s) { return (!day || String(s).indexOf(day) === 0) && todOk(s); });
+    if (!pick.length) pick = slots.filter(todOk);
+    slot = pick.length ? pick[0] : slots[0];
+  }
+
+  var parts = [];
+  parts.push("Thanks for reaching out about " + (service ? "a " + service.toLowerCase() : "your project") + ".");
+  var q = [];
+  if (!service) q.push("What would you like the assistant to do?");
+  if (budget === null) q.push("What budget range do you have in mind?");
+  if (!timeline) q.push("When would you like it live?");
+  if (q.length) parts.push(q.join(" "));
+  if (slot) {
+    parts.push("I've held " + slot + " for a 30-minute call.");
+    parts.push(email ? "Reply YES and I'll send the invite to " + email + "." : "Reply YES with your email and I'll send the invite.");
+  } else if (tier === "cold") {
+    parts.push("Once I know a bit more I can suggest a time to talk.");
+  } else {
+    parts.push("Our calendar is full this week; I'll send new times shortly.");
+  }
+
+  return { service: service, budget: budget, timeline: timeline, email: email, score: score, tier: tier, slot: slot, reply: parts.join(" ") };
+};
+
+window.SAMPLE_TESTS = [
+  { input: { message: "Hi, we need a chatbot that books appointments for our clinic. Budget around $6k, want it live this week. Can we talk Tuesday morning? ops@example.com", slots: ["Mon 14:00", "Tue 09:30", "Tue 15:00", "Wed 11:00"] },
+    expect: { service: "Chatbot", budget: 6000, timeline: "this week", email: "ops@example.com", score: 100, tier: "hot", slot: "Tue 09:30", reply: "Thanks for reaching out about a chatbot. I've held Tue 09:30 for a 30-minute call. Reply YES and I'll send the invite to ops@example.com." } },
+  { input: { message: "Looking for workflow automation for our sales team, maybe next month. Budget $2,000. Afternoons work best for a demo.", slots: ["Mon 10:00", "Thu 13:00", "Fri 16:00"] },
+    expect: { service: "Workflow automation", budget: 2000, timeline: "later", email: null, score: 55, tier: "warm", slot: "Thu 13:00", reply: "Thanks for reaching out about a workflow automation. I've held Thu 13:00 for a 30-minute call. Reply YES with your email and I'll send the invite." } },
+  { input: { message: "just browsing, what do you guys do?", slots: ["Mon 10:00"] },
+    expect: { service: null, budget: null, timeline: null, email: null, score: 0, tier: "cold", slot: null, reply: "Thanks for reaching out about your project. What would you like the assistant to do? What budget range do you have in mind? When would you like it live? Once I know a bit more I can suggest a time to talk." } },
+  { input: { message: "Need a voice agent ASAP to answer calls. you@example.com", slots: [] },
+    expect: { service: "Voice agent", budget: null, timeline: "this week", email: "you@example.com", score: 70, tier: "hot", slot: null, reply: "Thanks for reaching out about a voice agent. What budget range do you have in mind? Our calendar is full this week; I'll send new times shortly." } },
+  { input: { message: "Can we book a call Friday? Budget $500 for a booking assistant.", slots: ["Mon 10:00", "Tue 11:00"] },
+    expect: { service: "Booking assistant", budget: 500, timeline: null, email: null, score: 35, tier: "warm", slot: "Mon 10:00", reply: "Thanks for reaching out about a booking assistant. When would you like it live? I've held Mon 10:00 for a 30-minute call. Reply YES with your email and I'll send the invite." } }
+];
+
+(function () {
+  var msg = document.getElementById("msg"), slotsEl = document.getElementById("slots");
+  function load(i) { var t = window.SAMPLE_TESTS[i].input; msg.value = t.message; slotsEl.value = t.slots.join(", "); }
+  function esc(s) { return String(s).replace(/[&<>"]/g, function (c) { return { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]; }); }
+  function run() {
+    var slots = slotsEl.value.split(",").map(function (s) { return s.trim(); }).filter(Boolean);
+    var r = window.sampleLogic({ message: msg.value, slots: slots });
+    document.getElementById("reply").textContent = r.reply;
+    var f = [
+      ["Lead score", r.score + " / 100"],
+      ["Tier", '<span class="tier-' + r.tier + '">' + r.tier.toUpperCase() + "</span>", true],
+      ["Slot held", r.slot || "none"],
+      ["Service", r.service || "unknown"],
+      ["Budget", r.budget === null ? "unknown" : "$" + r.budget.toLocaleString("en-US")],
+      ["Timeline", r.timeline || "unknown"],
+      ["Email", r.email || "not given"]
+    ];
+    document.getElementById("fields").innerHTML = f.map(function (x) {
+      return '<div class="field"><span>' + x[0] + "</span><b>" + (x[2] ? x[1] : esc(x[1])) + "</b></div>";
+    }).join("");
+  }
+  document.querySelectorAll(".presets button").forEach(function (b) {
+    b.addEventListener("click", function () { load(+b.getAttribute("data-p")); run(); });
+  });
+  document.getElementById("run").addEventListener("click", run);
+  load(0); run();
+})();
+</script>
+<!-- factory-selftest --><script>/* factory-selftest: runs the sample's own checks in the browser. The checker reads #selftest. */
+(function () {
+  var errors = [];
+  window.addEventListener('error', function (e) { errors.push(String(e.message || e)); });
+  function eq(a, b) { return JSON.stringify(a) === JSON.stringify(b); }
+  window.addEventListener('load', async function () {
+    var box = document.createElement('div');
+    box.id = 'selftest';
+    var tests = window.SAMPLE_TESTS || [], fn = window.sampleLogic, pass = 0, notes = [];
+    if (typeof fn !== 'function' || !tests.length) {
+      box.dataset.result = 'fail';
+      box.textContent = 'Self-test: the page has no sampleLogic or SAMPLE_TESTS';
+    } else {
+      for (var i = 0; i < tests.length; i++) {
+        var t = tests[i];
+        try {
+          var got = await fn(t.input);
+          if (eq(got, t.expect)) pass++;
+          else notes.push('check ' + (i + 1) + ': expected ' + JSON.stringify(t.expect) + ', got ' + JSON.stringify(got));
+        } catch (e) { notes.push('check ' + (i + 1) + ' threw: ' + e.message); }
+      }
+      box.dataset.result = (pass === tests.length && !errors.length) ? 'pass' : 'fail';
+      box.textContent = 'Self-test: ' + pass + ' of ' + tests.length + ' checks passed on the sample data'
+        + (notes.length ? ' (' + notes.join('; ') + ')' : '') + (errors.length ? ' Page errors: ' + errors.join('; ') : '');
+    }
+    box.style.cssText = 'font:12px/1.4 system-ui,sans-serif;color:#667;max-width:760px;margin:32px auto 16px;padding:10px 14px;border-top:1px solid #e3e3ea';
+    document.body.appendChild(box);
+  });
+})();
+</script></body>
+</html>
