@@ -1,0 +1,260 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Lead follow-up sequence picker</title>
+<style>
+  :root { --accent: #0f766e; --ink: #1f2937; --muted: #6b7280; --line: #e5e7eb; --bg: #f9fafb; }
+  * { box-sizing: border-box; }
+  body { margin: 0; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif; color: var(--ink); background: var(--bg); line-height: 1.55; }
+  main { max-width: 760px; margin: 0 auto; padding: 32px 20px 48px; }
+  h1 { font-size: 1.6rem; margin: 0 0 6px; }
+  .sub { color: var(--muted); margin: 0 0 28px; }
+  .card { background: #fff; border: 1px solid var(--line); border-radius: 12px; padding: 20px; margin-bottom: 20px; }
+  .grid { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; }
+  @media (max-width: 560px) { .grid { grid-template-columns: 1fr; } }
+  label { display: block; font-size: .85rem; color: var(--muted); margin-bottom: 4px; }
+  input[type=text], select { width: 100%; padding: 9px 10px; border: 1px solid var(--line); border-radius: 8px; font: inherit; background: #fff; }
+  .checks { display: flex; gap: 18px; flex-wrap: wrap; margin-top: 14px; }
+  .checks label { display: flex; align-items: center; gap: 6px; color: var(--ink); font-size: .95rem; margin: 0; }
+  button { margin-top: 18px; background: var(--accent); color: #fff; border: 0; border-radius: 8px; padding: 10px 22px; font: inherit; font-weight: 600; cursor: pointer; }
+  button:hover { opacity: .92; }
+  .meta { font-size: .9rem; color: var(--muted); margin-bottom: 12px; }
+  .meta code { background: var(--bg); padding: 1px 6px; border-radius: 4px; color: var(--ink); }
+  .step { border-left: 3px solid var(--accent); padding: 8px 0 8px 14px; margin: 12px 0; }
+  .step.wa { border-left-color: #16a34a; }
+  .tag { display: inline-block; font-size: .75rem; font-weight: 600; padding: 2px 8px; border-radius: 999px; background: #ccfbf1; color: var(--accent); margin-right: 6px; }
+  .step.wa .tag { background: #dcfce7; color: #15803d; }
+  .subj { font-weight: 600; margin-top: 4px; }
+  .msg { margin-top: 2px; }
+  .note { background: var(--bg); border-radius: 8px; padding: 10px 12px; font-size: .92rem; }
+  .stopped { color: #b45309; font-weight: 600; }
+  h2 { font-size: 1.1rem; margin: 0 0 10px; }
+  ol { padding-left: 20px; margin: 0; }
+  ol li { margin: 6px 0; }
+  footer { text-align: center; color: var(--muted); font-size: .85rem; margin-top: 28px; }
+</style>
+</head>
+<body>
+<main>
+  <h1>Automatically follow up with new CRM leads by Email and WhatsApp, based on their interest and actions</h1>
+  <p class="sub">A working sample on made-up data. The real build connects to your CRM, your email sender and your existing WhatsApp chatbot.</p>
+
+  <section class="card">
+    <div class="grid">
+      <div>
+        <label for="name">Lead name</label>
+        <input type="text" id="name" value="Dana Lake">
+      </div>
+      <div>
+        <label for="interest">Lead's interest</label>
+        <select id="interest">
+          <option value="pricing">Pricing</option>
+          <option value="demo">Book a demo</option>
+          <option value="product">Product info</option>
+        </select>
+      </div>
+      <div>
+        <label for="action">Latest action</label>
+        <select id="action">
+          <option value="new_lead">New lead just added</option>
+          <option value="opened_no_click">Opened email, didn't click</option>
+          <option value="clicked_link">Clicked the link</option>
+          <option value="replied">Replied</option>
+        </select>
+      </div>
+    </div>
+    <div class="checks">
+      <label><input type="checkbox" id="optin" checked> WhatsApp opt-in</label>
+      <label><input type="checkbox" id="chatbot" checked> WhatsApp chatbot active</label>
+    </div>
+    <button id="run">Run</button>
+  </section>
+
+  <section class="card" id="out" aria-live="polite"></section>
+
+  <section class="card">
+    <h2>How the real build works</h2>
+    <ol>
+      <li>A new or updated lead in your CRM fires a webhook with the lead's interest and latest action.</li>
+      <li>The workflow picks the matching sequence (the same rule as this page) and an AI step personalises each message.</li>
+      <li>Emails go out through your email sender; WhatsApp messages go through the WhatsApp Business API and hand replies to your existing chatbot. No SMS.</li>
+      <li>Opens, clicks and replies flow back to the CRM, moving the lead to the next sequence or pausing it when they reply.</li>
+      <li>A simple dashboard shows every lead, its current step and the conversation history.</li>
+    </ol>
+  </section>
+
+  <footer>Sample by Merchient</footer>
+</main>
+
+<script>
+window.sampleLogic = function (input) {
+  var INTEREST = {
+    pricing: { text: "pricing", next: "see the plan that fits your team" },
+    demo: { text: "a demo", next: "pick a demo time" },
+    product: { text: "how the product works", next: "read the 2-minute overview" }
+  };
+  var i = INTEREST[input.interest] || INTEREST.product;
+  var interestKey = INTEREST[input.interest] ? input.interest : "product";
+  var trimmed = String(input.name || "").trim();
+  var name = trimmed ? trimmed.split(/\s+/)[0] : "there";
+  var action = input.action;
+
+  if (action === "replied") {
+    return {
+      sequence: "stopped",
+      crmTag: "replied:handoff",
+      stopped: true,
+      steps: [],
+      note: "Lead replied. Automation paused; a person takes over the conversation."
+    };
+  }
+
+  var wa = !!input.whatsappOptIn;
+  function email(day, subject, message) { return { day: day, channel: "Email", subject: subject, message: message }; }
+  function whats(day, message) { return { day: day, channel: "WhatsApp", message: message }; }
+
+  var steps = [];
+  if (action === "new_lead") {
+    steps.push(email(0, "Thanks for your interest in " + i.text,
+      "Hi " + name + ", thanks for asking about " + i.text + ". The quickest next step is to " + i.next + "."));
+    if (wa) steps.push(whats(1, "Hi " + name + ", got your note about " + i.text + ". Want help to " + i.next + "? Reply YES."));
+    steps.push(email(3, "Still thinking about " + i.text + "?",
+      "Hi " + name + ", just checking in. If it helps, you can " + i.next + " any time."));
+  } else if (action === "opened_no_click") {
+    steps.push(email(0, "A quick next step on " + i.text,
+      "Hi " + name + ", saw you had a look. You can " + i.next + " in one click."));
+    if (wa) steps.push(whats(2, "Hi " + name + ", any questions on " + i.text + "? Reply here and we'll answer."));
+  } else if (action === "clicked_link") {
+    if (wa) steps.push(whats(0, "Hi " + name + ", saw you were checking " + i.text + ". Want a hand to " + i.next + "? Reply YES."));
+    steps.push(email(1, "Ready when you are",
+      "Hi " + name + ", here is the link to " + i.next + ". Reply if anything is unclear."));
+  }
+
+  var note;
+  if (!wa) note = "WhatsApp steps skipped: no WhatsApp opt-in. Email only.";
+  else if (input.chatbotActive) note = "WhatsApp replies go to the existing chatbot.";
+  else note = "WhatsApp replies go to the shared inbox.";
+
+  return {
+    sequence: interestKey + " / " + action,
+    crmTag: "followup:" + interestKey + ":" + action,
+    stopped: false,
+    steps: steps,
+    note: note
+  };
+};
+
+window.SAMPLE_TESTS = [
+  {
+    input: { name: "Dana", interest: "pricing", action: "new_lead", whatsappOptIn: true, chatbotActive: true },
+    expect: {
+      sequence: "pricing / new_lead", crmTag: "followup:pricing:new_lead", stopped: false,
+      steps: [
+        { day: 0, channel: "Email", subject: "Thanks for your interest in pricing", message: "Hi Dana, thanks for asking about pricing. The quickest next step is to see the plan that fits your team." },
+        { day: 1, channel: "WhatsApp", message: "Hi Dana, got your note about pricing. Want help to see the plan that fits your team? Reply YES." },
+        { day: 3, channel: "Email", subject: "Still thinking about pricing?", message: "Hi Dana, just checking in. If it helps, you can see the plan that fits your team any time." }
+      ],
+      note: "WhatsApp replies go to the existing chatbot."
+    }
+  },
+  {
+    input: { name: "Sam", interest: "demo", action: "opened_no_click", whatsappOptIn: false, chatbotActive: true },
+    expect: {
+      sequence: "demo / opened_no_click", crmTag: "followup:demo:opened_no_click", stopped: false,
+      steps: [
+        { day: 0, channel: "Email", subject: "A quick next step on a demo", message: "Hi Sam, saw you had a look. You can pick a demo time in one click." }
+      ],
+      note: "WhatsApp steps skipped: no WhatsApp opt-in. Email only."
+    }
+  },
+  {
+    input: { name: "Lee", interest: "product", action: "clicked_link", whatsappOptIn: true, chatbotActive: false },
+    expect: {
+      sequence: "product / clicked_link", crmTag: "followup:product:clicked_link", stopped: false,
+      steps: [
+        { day: 0, channel: "WhatsApp", message: "Hi Lee, saw you were checking how the product works. Want a hand to read the 2-minute overview? Reply YES." },
+        { day: 1, channel: "Email", subject: "Ready when you are", message: "Hi Lee, here is the link to read the 2-minute overview. Reply if anything is unclear." }
+      ],
+      note: "WhatsApp replies go to the shared inbox."
+    }
+  },
+  {
+    input: { name: "Ana", interest: "pricing", action: "replied", whatsappOptIn: true, chatbotActive: true },
+    expect: {
+      sequence: "stopped", crmTag: "replied:handoff", stopped: true, steps: [],
+      note: "Lead replied. Automation paused; a person takes over the conversation."
+    }
+  },
+  {
+    input: { name: "  ", interest: "demo", action: "new_lead", whatsappOptIn: false, chatbotActive: false },
+    expect: {
+      sequence: "demo / new_lead", crmTag: "followup:demo:new_lead", stopped: false,
+      steps: [
+        { day: 0, channel: "Email", subject: "Thanks for your interest in a demo", message: "Hi there, thanks for asking about a demo. The quickest next step is to pick a demo time." },
+        { day: 3, channel: "Email", subject: "Still thinking about a demo?", message: "Hi there, just checking in. If it helps, you can pick a demo time any time." }
+      ],
+      note: "WhatsApp steps skipped: no WhatsApp opt-in. Email only."
+    }
+  }
+];
+
+(function () {
+  function esc(s) { return String(s).replace(/[&<>"]/g, function (c) { return { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]; }); }
+  function run() {
+    var input = {
+      name: document.getElementById("name").value,
+      interest: document.getElementById("interest").value,
+      action: document.getElementById("action").value,
+      whatsappOptIn: document.getElementById("optin").checked,
+      chatbotActive: document.getElementById("chatbot").checked
+    };
+    var r = window.sampleLogic(input);
+    var html = "<h2>Follow-up that would be triggered</h2>";
+    html += '<div class="meta">Sequence <code>' + esc(r.sequence) + '</code> &middot; CRM tag <code>' + esc(r.crmTag) + '</code></div>';
+    if (r.stopped) html += '<p class="stopped">No more automated messages.</p>';
+    r.steps.forEach(function (s) {
+      var isWa = s.channel === "WhatsApp";
+      html += '<div class="step' + (isWa ? " wa" : "") + '"><span class="tag">Day ' + s.day + '</span><span class="tag">' + esc(s.channel) + '</span>';
+      if (s.subject) html += '<div class="subj">Subject: ' + esc(s.subject) + '</div>';
+      html += '<div class="msg">' + esc(s.message) + '</div></div>';
+    });
+    html += '<div class="note">' + esc(r.note) + '</div>';
+    document.getElementById("out").innerHTML = html;
+  }
+  document.getElementById("run").addEventListener("click", run);
+  run();
+})();
+</script>
+<!-- factory-selftest --><script>/* factory-selftest: runs the sample's own checks in the browser. The checker reads #selftest. */
+(function () {
+  var errors = [];
+  window.addEventListener('error', function (e) { errors.push(String(e.message || e)); });
+  function eq(a, b) { return JSON.stringify(a) === JSON.stringify(b); }
+  window.addEventListener('load', async function () {
+    var box = document.createElement('div');
+    box.id = 'selftest';
+    var tests = window.SAMPLE_TESTS || [], fn = window.sampleLogic, pass = 0, notes = [];
+    if (typeof fn !== 'function' || !tests.length) {
+      box.dataset.result = 'fail';
+      box.textContent = 'Self-test: the page has no sampleLogic or SAMPLE_TESTS';
+    } else {
+      for (var i = 0; i < tests.length; i++) {
+        var t = tests[i];
+        try {
+          var got = await fn(t.input);
+          if (eq(got, t.expect)) pass++;
+          else notes.push('check ' + (i + 1) + ': expected ' + JSON.stringify(t.expect) + ', got ' + JSON.stringify(got));
+        } catch (e) { notes.push('check ' + (i + 1) + ' threw: ' + e.message); }
+      }
+      box.dataset.result = (pass === tests.length && !errors.length) ? 'pass' : 'fail';
+      box.textContent = 'Self-test: ' + pass + ' of ' + tests.length + ' checks passed on the sample data'
+        + (notes.length ? ' (' + notes.join('; ') + ')' : '') + (errors.length ? ' Page errors: ' + errors.join('; ') : '');
+    }
+    box.style.cssText = 'font:12px/1.4 system-ui,sans-serif;color:#667;max-width:760px;margin:32px auto 16px;padding:10px 14px;border-top:1px solid #e3e3ea';
+    document.body.appendChild(box);
+  });
+})();
+</script></body>
+</html>
