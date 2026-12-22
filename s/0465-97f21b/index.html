@@ -1,0 +1,251 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Facebook lead → Google Sheets → WhatsApp → Meta Purchase event</title>
+<style>
+  :root { --accent: #1f7a5a; --bg: #f7f8f7; --line: #dfe3e0; --text: #1d2420; --muted: #5d6762; }
+  * { box-sizing: border-box; }
+  body { margin: 0; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif; background: var(--bg); color: var(--text); line-height: 1.5; }
+  main { max-width: 760px; margin: 0 auto; padding: 32px 20px 48px; }
+  h1 { font-size: 1.6rem; margin: 0 0 6px; line-height: 1.25; }
+  .sub { color: var(--muted); margin: 0 0 28px; }
+  h2 { font-size: 1.1rem; margin: 32px 0 12px; }
+  .card { background: #fff; border: 1px solid var(--line); border-radius: 10px; padding: 20px; }
+  .grid { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; }
+  label { display: block; font-size: .85rem; color: var(--muted); margin-bottom: 4px; }
+  input, select { width: 100%; padding: 9px 10px; border: 1px solid var(--line); border-radius: 7px; font: inherit; background: #fff; }
+  input:focus, select:focus { outline: 2px solid var(--accent); outline-offset: -1px; }
+  button { margin-top: 18px; background: var(--accent); color: #fff; border: 0; border-radius: 7px; padding: 10px 22px; font: inherit; font-weight: 600; cursor: pointer; }
+  .presets { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 16px; }
+  .presets button { margin: 0; background: #fff; color: var(--accent); border: 1px solid var(--accent); padding: 5px 12px; font-weight: 500; font-size: .85rem; }
+  .out h3 { font-size: .95rem; margin: 20px 0 8px; color: var(--accent); }
+  .out h3:first-child { margin-top: 0; }
+  table { border-collapse: collapse; width: 100%; font-size: .85rem; }
+  td { border: 1px solid var(--line); padding: 6px 8px; vertical-align: top; word-break: break-word; }
+  td:first-child { color: var(--muted); width: 34%; background: #fafbfa; }
+  .bubble { background: #e3f5ea; border-radius: 10px 10px 10px 2px; padding: 12px 14px; max-width: 520px; }
+  .meta-to { font-size: .8rem; color: var(--muted); margin-bottom: 6px; }
+  pre { background: #f3f5f4; border: 1px solid var(--line); border-radius: 7px; padding: 12px; overflow-x: auto; font-size: .8rem; margin: 0; }
+  .none { color: var(--muted); font-style: italic; }
+  .err { color: #a3261c; font-weight: 600; }
+  ol { padding-left: 20px; } ol li { margin-bottom: 6px; }
+  ul.log { margin: 0; padding-left: 18px; font-size: .9rem; }
+  footer { margin-top: 40px; color: var(--muted); font-size: .85rem; text-align: center; }
+  @media (max-width: 560px) { .grid { grid-template-columns: 1fr; } h1 { font-size: 1.35rem; } }
+</style>
+</head>
+<body>
+<main>
+  <h1>Capture new Facebook leads in Google Sheets, send each a WhatsApp message, and fire a Meta Purchase event when the lead is won</h1>
+  <p class="sub">A working sample on made-up data. The real build connects to n8n, Facebook Lead Ads, Google Sheets, Zaptick (WhatsApp) and the Meta Conversions API.</p>
+
+  <div class="card">
+    <div class="presets">
+      <button type="button" data-p="0">New lead</button>
+      <button type="button" data-p="1">Status → Won</button>
+      <button type="button" data-p="2">Status → Contacted</button>
+      <button type="button" data-p="3">Won, no value</button>
+    </div>
+    <div class="grid">
+      <div><label for="id">Lead ID</label><input id="id"></div>
+      <div><label for="name">Full name</label><input id="name"></div>
+      <div><label for="email">Email</label><input id="email"></div>
+      <div><label for="wa">WhatsApp contact (stand-in ID)</label><input id="wa"></div>
+      <div><label for="form">Lead form</label><input id="form"></div>
+      <div><label for="status">Status</label>
+        <select id="status">
+          <option value="new">new</option><option value="contacted">contacted</option>
+          <option value="qualified">qualified</option><option value="won">won</option><option value="lost">lost</option>
+        </select></div>
+      <div><label for="value">Deal value</label><input id="value" inputmode="decimal"></div>
+      <div><label for="currency">Currency</label><input id="currency"></div>
+      <div><label for="at">Status changed at (ISO time)</label><input id="at"></div>
+    </div>
+    <button type="button" id="run">Run</button>
+  </div>
+
+  <h2>What the automation does</h2>
+  <div class="card out" id="out"></div>
+
+  <h2>How the real build works</h2>
+  <ol>
+    <li>An n8n Facebook Lead Ads trigger receives each new lead the moment the form is submitted.</li>
+    <li>n8n appends the lead to a Google Sheet with status "new", keyed by lead ID.</li>
+    <li>Right away, n8n calls the Zaptick API to send the approved WhatsApp template to the lead's number.</li>
+    <li>When the status column in Google Sheets changes, a second n8n flow updates the row and checks the new status.</li>
+    <li>If the status is "won" with a deal value, n8n sends a Purchase event to the Meta Conversions API (hashed email, event ID for de-duplication).</li>
+  </ol>
+
+  <footer>Sample by Merchient</footer>
+</main>
+
+<script>
+window.sampleLogic = function (input) {
+  var STATUSES = ["new", "contacted", "qualified", "won", "lost"];
+  var lead = (input && input.lead) || {};
+  var id = String(lead.id || "").trim();
+  if (!id) return { ok: false, error: "Lead id is missing" };
+  var status = String(input.status || "").trim().toLowerCase();
+  if (STATUSES.indexOf(status) === -1) return { ok: false, error: "Unknown status: " + status };
+  var changedAt = String(input.changed_at || "").trim();
+  var ms = Date.parse(changedAt);
+  if (isNaN(ms)) return { ok: false, error: "changed_at is not a valid date" };
+
+  var name = String(lead.name || "").trim();
+  var email = String(lead.email || "").trim().toLowerCase();
+  var wa = String(lead.whatsapp_id || "").trim();
+  var form = String(lead.form || "").trim();
+  var value = Number(input.value) || 0;
+  var currency = String(input.currency || "INR").trim().toUpperCase();
+  var isNew = status === "new";
+
+  var row = {
+    lead_id: id, name: name, email: email, whatsapp_id: wa, form: form,
+    status: status, value: value, currency: currency, updated_at: changedAt
+  };
+
+  var whatsapp = null;
+  if (isNew) {
+    var first = name.split(/\s+/)[0] || "there";
+    whatsapp = {
+      provider: "Zaptick",
+      to: wa,
+      text: "Hi " + first + ", thanks for your interest in " + form +
+        "! We got your details. Reply 1 to book a call, or 2 to get more details."
+    };
+  }
+
+  var meta = null;
+  if (status === "won" && value > 0) {
+    meta = {
+      event_name: "Purchase",
+      event_time: Math.floor(ms / 1000),
+      event_id: "purchase_" + id,
+      action_source: "system_generated",
+      user_data: { em: "sha256(" + email + ")", lead_id: id },
+      custom_data: { value: value, currency: currency }
+    };
+  }
+
+  var log = [
+    (isNew ? "Append" : "Update") + " row for " + id,
+    whatsapp ? "Send WhatsApp via Zaptick to " + wa : "No WhatsApp: only sent on new leads",
+    meta ? "Send Meta Purchase event, value " + value + " " + currency
+      : (status === "won" ? "No Meta event: won but value is 0" : "No Meta event: status is " + status)
+  ];
+
+  return {
+    ok: true,
+    sheet: { action: isNew ? "append" : "update", row: row },
+    whatsapp: whatsapp,
+    meta_event: meta,
+    log: log
+  };
+};
+
+window.SAMPLE_TESTS = [
+  {
+    input: { lead: { id: "L-1001", name: "Ana Tester", email: "Ana.Tester@Example.com", whatsapp_id: "wa_lead_1001", form: "Winter Offer Form" },
+      status: "new", value: 0, currency: "INR", changed_at: "2026-12-20T10:00:00Z" },
+    expect: { ok: true,
+      sheet: { action: "append", row: { lead_id: "L-1001", name: "Ana Tester", email: "ana.tester@example.com", whatsapp_id: "wa_lead_1001", form: "Winter Offer Form", status: "new", value: 0, currency: "INR", updated_at: "2026-12-20T10:00:00Z" } },
+      whatsapp: { provider: "Zaptick", to: "wa_lead_1001", text: "Hi Ana, thanks for your interest in Winter Offer Form! We got your details. Reply 1 to book a call, or 2 to get more details." },
+      meta_event: null,
+      log: ["Append row for L-1001", "Send WhatsApp via Zaptick to wa_lead_1001", "No Meta event: status is new"] }
+  },
+  {
+    input: { lead: { id: "L-1002", name: "Ben Tester", email: "ben.tester@example.com", whatsapp_id: "wa_lead_1002", form: "Winter Offer Form" },
+      status: " Won ", value: "4999", currency: "inr", changed_at: "2026-12-20T10:00:00Z" },
+    expect: { ok: true,
+      sheet: { action: "update", row: { lead_id: "L-1002", name: "Ben Tester", email: "ben.tester@example.com", whatsapp_id: "wa_lead_1002", form: "Winter Offer Form", status: "won", value: 4999, currency: "INR", updated_at: "2026-12-20T10:00:00Z" } },
+      whatsapp: null,
+      meta_event: { event_name: "Purchase", event_time: 1797760800, event_id: "purchase_L-1002", action_source: "system_generated",
+        user_data: { em: "sha256(ben.tester@example.com)", lead_id: "L-1002" }, custom_data: { value: 4999, currency: "INR" } },
+      log: ["Update row for L-1002", "No WhatsApp: only sent on new leads", "Send Meta Purchase event, value 4999 INR"] }
+  },
+  {
+    input: { lead: { id: "L-1003", name: "Cara Tester", email: "cara@example.com", whatsapp_id: "wa_lead_1003", form: "Demo Form" },
+      status: "contacted", value: 0, currency: "INR", changed_at: "2026-12-21T09:30:00Z" },
+    expect: { ok: true,
+      sheet: { action: "update", row: { lead_id: "L-1003", name: "Cara Tester", email: "cara@example.com", whatsapp_id: "wa_lead_1003", form: "Demo Form", status: "contacted", value: 0, currency: "INR", updated_at: "2026-12-21T09:30:00Z" } },
+      whatsapp: null, meta_event: null,
+      log: ["Update row for L-1003", "No WhatsApp: only sent on new leads", "No Meta event: status is contacted"] }
+  },
+  {
+    input: { lead: { id: "L-1004", name: "Dev Tester", email: "dev@example.com", whatsapp_id: "wa_lead_1004", form: "Demo Form" },
+      status: "won", value: "", currency: "INR", changed_at: "2026-12-21T09:30:00Z" },
+    expect: { ok: true,
+      sheet: { action: "update", row: { lead_id: "L-1004", name: "Dev Tester", email: "dev@example.com", whatsapp_id: "wa_lead_1004", form: "Demo Form", status: "won", value: 0, currency: "INR", updated_at: "2026-12-21T09:30:00Z" } },
+      whatsapp: null, meta_event: null,
+      log: ["Update row for L-1004", "No WhatsApp: only sent on new leads", "No Meta event: won but value is 0"] }
+  },
+  {
+    input: { lead: { id: "L-1005", name: "Eli Tester", email: "eli@example.com", whatsapp_id: "wa_lead_1005", form: "Demo Form" },
+      status: "maybe", value: 0, currency: "INR", changed_at: "2026-12-21T09:30:00Z" },
+    expect: { ok: false, error: "Unknown status: maybe" }
+  }
+];
+
+(function () {
+  var fields = { id: "id", name: "name", email: "email", wa: "whatsapp_id", form: "form" };
+  function $(i) { return document.getElementById(i); }
+  function esc(s) { return String(s).replace(/[&<>"]/g, function (c) { return { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]; }); }
+  function load(n) {
+    var t = window.SAMPLE_TESTS[n].input;
+    Object.keys(fields).forEach(function (k) { $(k).value = t.lead[fields[k]]; });
+    $("status").value = String(t.status).trim().toLowerCase();
+    $("value").value = t.value; $("currency").value = t.currency; $("at").value = t.changed_at;
+    run();
+  }
+  function run() {
+    var input = { lead: {}, status: $("status").value, value: $("value").value, currency: $("currency").value, changed_at: $("at").value };
+    Object.keys(fields).forEach(function (k) { input.lead[fields[k]] = $(k).value; });
+    var r = window.sampleLogic(input), h = "";
+    if (!r.ok) { $("out").innerHTML = '<p class="err">' + esc(r.error) + "</p>"; return; }
+    h += "<h3>Google Sheets: " + (r.sheet.action === "append" ? "append new row" : "update row where lead_id = " + esc(r.sheet.row.lead_id)) + "</h3><table>";
+    Object.keys(r.sheet.row).forEach(function (k) { h += "<tr><td>" + esc(k) + "</td><td>" + esc(r.sheet.row[k]) + "</td></tr>"; });
+    h += "</table><h3>WhatsApp message (Zaptick)</h3>";
+    h += r.whatsapp ? '<div class="meta-to">To: ' + esc(r.whatsapp.to) + '</div><div class="bubble">' + esc(r.whatsapp.text) + "</div>" : '<p class="none">Not sent</p>';
+    h += "<h3>Meta Purchase event</h3>";
+    h += r.meta_event ? "<pre>" + esc(JSON.stringify(r.meta_event, null, 2)) + "</pre>" : '<p class="none">Not sent</p>';
+    h += '<h3>Run log</h3><ul class="log">' + r.log.map(function (l) { return "<li>" + esc(l) + "</li>"; }).join("") + "</ul>";
+    $("out").innerHTML = h;
+  }
+  document.querySelectorAll(".presets button").forEach(function (b) { b.addEventListener("click", function () { load(+b.getAttribute("data-p")); }); });
+  $("run").addEventListener("click", run);
+  load(0);
+})();
+</script>
+<!-- factory-selftest --><script>/* factory-selftest: runs the sample's own checks in the browser. The checker reads #selftest. */
+(function () {
+  var errors = [];
+  window.addEventListener('error', function (e) { errors.push(String(e.message || e)); });
+  function eq(a, b) { return JSON.stringify(a) === JSON.stringify(b); }
+  window.addEventListener('load', async function () {
+    var box = document.createElement('div');
+    box.id = 'selftest';
+    var tests = window.SAMPLE_TESTS || [], fn = window.sampleLogic, pass = 0, notes = [];
+    if (typeof fn !== 'function' || !tests.length) {
+      box.dataset.result = 'fail';
+      box.textContent = 'Self-test: the page has no sampleLogic or SAMPLE_TESTS';
+    } else {
+      for (var i = 0; i < tests.length; i++) {
+        var t = tests[i];
+        try {
+          var got = await fn(t.input);
+          if (eq(got, t.expect)) pass++;
+          else notes.push('check ' + (i + 1) + ': expected ' + JSON.stringify(t.expect) + ', got ' + JSON.stringify(got));
+        } catch (e) { notes.push('check ' + (i + 1) + ' threw: ' + e.message); }
+      }
+      box.dataset.result = (pass === tests.length && !errors.length) ? 'pass' : 'fail';
+      box.textContent = 'Self-test: ' + pass + ' of ' + tests.length + ' checks passed on the sample data'
+        + (notes.length ? ' (' + notes.join('; ') + ')' : '') + (errors.length ? ' Page errors: ' + errors.join('; ') : '');
+    }
+    box.style.cssText = 'font:12px/1.4 system-ui,sans-serif;color:#667;max-width:760px;margin:32px auto 16px;padding:10px 14px;border-top:1px solid #e3e3ea';
+    document.body.appendChild(box);
+  });
+})();
+</script></body>
+</html>
