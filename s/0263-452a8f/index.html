@@ -1,0 +1,293 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>One idea → blog, Reel, carousel and post, held for founder approval</title>
+<style>
+  :root { --accent: #0f766e; --ink: #1f2937; --muted: #6b7280; --line: #e5e7eb; --bg: #f9fafb; }
+  * { box-sizing: border-box; }
+  body { margin: 0; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif; color: var(--ink); background: var(--bg); line-height: 1.55; }
+  main { max-width: 760px; margin: 0 auto; padding: 32px 20px 48px; }
+  h1 { font-size: 1.6rem; line-height: 1.25; margin: 0 0 8px; }
+  .lede { color: var(--muted); margin: 0 0 28px; }
+  h2 { font-size: 1.1rem; margin: 32px 0 12px; }
+  .card { background: #fff; border: 1px solid var(--line); border-radius: 10px; padding: 18px; margin-bottom: 16px; }
+  label { display: block; font-weight: 600; font-size: .9rem; margin: 14px 0 6px; }
+  label:first-child { margin-top: 0; }
+  input[type=text], input[type=date], textarea { width: 100%; padding: 9px 11px; border: 1px solid #d1d5db; border-radius: 7px; font: inherit; }
+  .row { display: flex; flex-wrap: wrap; gap: 10px 18px; }
+  .row label { display: inline-flex; align-items: center; gap: 6px; font-weight: 400; margin: 0; }
+  button { margin-top: 18px; background: var(--accent); color: #fff; border: 0; border-radius: 7px; padding: 10px 22px; font: inherit; font-weight: 600; cursor: pointer; }
+  button:hover { filter: brightness(1.1); }
+  .hint { color: var(--muted); font-size: .85rem; margin-top: 4px; }
+  .error { background: #fef2f2; border-color: #fecaca; color: #991b1b; }
+  .warn { background: #fffbeb; border: 1px solid #fde68a; color: #92400e; border-radius: 8px; padding: 10px 14px; margin-bottom: 16px; }
+  .drafts { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; }
+  @media (max-width: 620px) { .drafts { grid-template-columns: 1fr; } }
+  .draft h3 { margin: 0 0 8px; font-size: .95rem; color: var(--accent); }
+  .draft pre { white-space: pre-wrap; font: inherit; margin: 0; font-size: .9rem; }
+  table { width: 100%; border-collapse: collapse; font-size: .9rem; }
+  th, td { text-align: left; padding: 8px 6px; border-bottom: 1px solid var(--line); vertical-align: top; }
+  th { color: var(--muted); font-weight: 600; }
+  .pill { display: inline-block; padding: 2px 9px; border-radius: 99px; font-size: .8rem; }
+  .ok { background: #ccfbf1; color: #115e59; }
+  .held { background: #fee2e2; color: #991b1b; }
+  .table-wrap { overflow-x: auto; }
+  ol { padding-left: 20px; }
+  ol li { margin-bottom: 6px; }
+  footer { margin-top: 40px; color: var(--muted); font-size: .85rem; text-align: center; }
+</style>
+</head>
+<body>
+<main>
+  <h1>Turn one content idea into blog, Reel, carousel and Facebook drafts, and schedule only what the founder approves</h1>
+  <p class="lede">A working sample on made-up data. The real build connects to WordPress, Meta Business Suite (Instagram and Facebook) and Claude.</p>
+
+  <div class="card">
+    <label for="idea">Content idea</label>
+    <input type="text" id="idea" value="How we price custom furniture">
+    <label>Key points (up to 3)</label>
+    <input type="text" id="p1" value="Materials first">
+    <input type="text" id="p2" value="Labour by the hour" style="margin-top:8px">
+    <input type="text" id="p3" value="" placeholder="Optional third point" style="margin-top:8px">
+    <label for="week">Week of</label>
+    <input type="date" id="week" value="2027-01-04">
+    <div class="hint">Any date works; it snaps to that week's Monday.</div>
+    <label>Blog days (pick two weekdays, IST)</label>
+    <div class="row" id="days"></div>
+    <label>Founder approval</label>
+    <div class="row">
+      <label><input type="checkbox" id="a-blog" checked> Blog post</label>
+      <label><input type="checkbox" id="a-reel" checked> Reel</label>
+      <label><input type="checkbox" id="a-carousel" checked> Carousel</label>
+      <label><input type="checkbox" id="a-facebook" checked> Facebook post</label>
+    </div>
+    <div class="hint">Wording like "unlock", "delve" or "game-changer" is flagged and holds every piece until it's rewritten.</div>
+    <button id="run">Run</button>
+  </div>
+
+  <div id="out"></div>
+
+  <h2>How the real build works</h2>
+  <ol>
+    <li>The founder adds one idea and its key points to a content sheet or a WordPress draft.</li>
+    <li>Claude writes the blog post, Reel script, carousel slides and Facebook post in the founder's voice, and checks them against a list of banned filler phrases.</li>
+    <li>The drafts appear in one review view. Nothing moves until the founder approves each piece.</li>
+    <li>Approved pieces are scheduled automatically: the blog in WordPress on the two chosen weekdays, and social posts in Meta Business Suite at fixed IST slots.</li>
+    <li>To reschedule, change the date or untick approval. The slot is held, and the calendar updates.</li>
+  </ol>
+
+  <footer>Sample by Merchient</footer>
+</main>
+
+<script>
+window.sampleLogic = function (input) {
+  var SLOP = ["delve", "game-changer", "unlock", "elevate", "seamless", "revolutionize", "in today's fast-paced world", "leverage"];
+  var DAYS = ["Mon", "Tue", "Wed", "Thu", "Fri"];
+  input = input || {};
+  var idea = String(input.idea || "").trim();
+  if (!idea) return { error: "Add a content idea first." };
+  var points = (input.points || []).map(function (p) { return String(p || "").trim(); })
+    .filter(function (p) { return p; }).slice(0, 3);
+  if (!points.length) return { error: "Add at least one key point." };
+  var days = [];
+  (input.blogDays || []).forEach(function (d) { if (DAYS.indexOf(d) >= 0 && days.indexOf(d) < 0) days.push(d); });
+  if (days.length !== 2 || (input.blogDays || []).length !== 2) return { error: "Pick exactly two different weekdays (Mon–Fri) for blog posts." };
+  days.sort(function (a, b) { return DAYS.indexOf(a) - DAYS.indexOf(b); });
+  var ws = String(input.weekStart || "");
+  var base = /^\d{4}-\d{2}-\d{2}$/.test(ws) ? new Date(ws + "T00:00:00Z") : null;
+  if (!base || isNaN(base.getTime())) return { error: "Week start must be a date like 2027-01-04." };
+  var monday = base.getTime() - ((base.getUTCDay() + 6) % 7) * 86400000;
+  function dateOf(day) { return new Date(monday + DAYS.indexOf(day) * 86400000).toISOString().slice(0, 10); }
+
+  var slug = idea.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "");
+  var n = points.length;
+  var total = n + 2;
+  var drafts = {
+    blog: { title: idea, slug: slug, sections: points.slice() },
+    reel: {
+      hook: idea + " — in " + n + (n === 1 ? " point." : " points."),
+      beats: points.map(function (p, i) { return (i + 1) + ". " + p; }),
+      cta: "Full post on the blog, link in bio."
+    },
+    carousel: {
+      slides: ["1/" + total + " " + idea]
+        .concat(points.map(function (p, i) { return (i + 2) + "/" + total + " " + p; }))
+        .concat([total + "/" + total + " Read the full post on the blog"])
+    },
+    facebook: {
+      text: idea + "\n\n" + points.map(function (p) { return "• " + p; }).join("\n") + "\n\nNew on the blog: /blog/" + slug
+    }
+  };
+
+  var allText = (idea + " " + points.join(" ")).toLowerCase();
+  var slopFlags = SLOP.filter(function (w) { return allText.indexOf(w) >= 0; });
+
+  var ap = input.approvals || {};
+  function status(key) {
+    if (slopFlags.length) return "held: fix flagged words";
+    if (!ap[key]) return "held: needs founder approval";
+    if (key === "facebook" && !ap.blog) return "held: blog not approved yet";
+    return "scheduled";
+  }
+  var d1 = days[0], d2 = days[1];
+  var calendar = [
+    { date: dateOf(d1), day: d1, timeIST: "09:30", timeUTC: "04:00", channel: "WordPress", piece: "Blog post", status: status("blog") },
+    { date: dateOf(d1), day: d1, timeIST: "11:00", timeUTC: "05:30", channel: "Facebook", piece: "Facebook post", status: status("facebook") },
+    { date: dateOf(d1), day: d1, timeIST: "19:00", timeUTC: "13:30", channel: "Instagram", piece: "Reel", status: status("reel") },
+    { date: dateOf(d2), day: d2, timeIST: "12:30", timeUTC: "07:00", channel: "Instagram + Facebook", piece: "Carousel", status: status("carousel") }
+  ];
+  var scheduled = calendar.filter(function (c) { return c.status === "scheduled"; }).length;
+  return { drafts: drafts, slopFlags: slopFlags, calendar: calendar, summary: { scheduled: scheduled, held: calendar.length - scheduled } };
+};
+
+window.SAMPLE_TESTS = [
+  {
+    input: { idea: "How we price custom furniture", points: ["Materials first", "Labour by the hour"], weekStart: "2027-01-04", blogDays: ["Tue", "Thu"], approvals: { blog: true, reel: true, carousel: true, facebook: true } },
+    expect: {
+      drafts: {
+        blog: { title: "How we price custom furniture", slug: "how-we-price-custom-furniture", sections: ["Materials first", "Labour by the hour"] },
+        reel: { hook: "How we price custom furniture — in 2 points.", beats: ["1. Materials first", "2. Labour by the hour"], cta: "Full post on the blog, link in bio." },
+        carousel: { slides: ["1/4 How we price custom furniture", "2/4 Materials first", "3/4 Labour by the hour", "4/4 Read the full post on the blog"] },
+        facebook: { text: "How we price custom furniture\n\n• Materials first\n• Labour by the hour\n\nNew on the blog: /blog/how-we-price-custom-furniture" }
+      },
+      slopFlags: [],
+      calendar: [
+        { date: "2027-01-05", day: "Tue", timeIST: "09:30", timeUTC: "04:00", channel: "WordPress", piece: "Blog post", status: "scheduled" },
+        { date: "2027-01-05", day: "Tue", timeIST: "11:00", timeUTC: "05:30", channel: "Facebook", piece: "Facebook post", status: "scheduled" },
+        { date: "2027-01-05", day: "Tue", timeIST: "19:00", timeUTC: "13:30", channel: "Instagram", piece: "Reel", status: "scheduled" },
+        { date: "2027-01-07", day: "Thu", timeIST: "12:30", timeUTC: "07:00", channel: "Instagram + Facebook", piece: "Carousel", status: "scheduled" }
+      ],
+      summary: { scheduled: 4, held: 0 }
+    }
+  },
+  {
+    input: { idea: "How we price custom furniture", points: ["Materials first", "  "], weekStart: "2027-01-06", blogDays: ["Thu", "Mon"], approvals: { blog: false, reel: true, carousel: true, facebook: true } },
+    expect: {
+      drafts: {
+        blog: { title: "How we price custom furniture", slug: "how-we-price-custom-furniture", sections: ["Materials first"] },
+        reel: { hook: "How we price custom furniture — in 1 point.", beats: ["1. Materials first"], cta: "Full post on the blog, link in bio." },
+        carousel: { slides: ["1/3 How we price custom furniture", "2/3 Materials first", "3/3 Read the full post on the blog"] },
+        facebook: { text: "How we price custom furniture\n\n• Materials first\n\nNew on the blog: /blog/how-we-price-custom-furniture" }
+      },
+      slopFlags: [],
+      calendar: [
+        { date: "2027-01-04", day: "Mon", timeIST: "09:30", timeUTC: "04:00", channel: "WordPress", piece: "Blog post", status: "held: needs founder approval" },
+        { date: "2027-01-04", day: "Mon", timeIST: "11:00", timeUTC: "05:30", channel: "Facebook", piece: "Facebook post", status: "held: blog not approved yet" },
+        { date: "2027-01-04", day: "Mon", timeIST: "19:00", timeUTC: "13:30", channel: "Instagram", piece: "Reel", status: "scheduled" },
+        { date: "2027-01-07", day: "Thu", timeIST: "12:30", timeUTC: "07:00", channel: "Instagram + Facebook", piece: "Carousel", status: "scheduled" }
+      ],
+      summary: { scheduled: 2, held: 2 }
+    }
+  },
+  {
+    input: { idea: "Unlock growth with our pricing", points: ["Materials first"], weekStart: "2027-01-04", blogDays: ["Tue", "Thu"], approvals: { blog: true, reel: true, carousel: true, facebook: true } },
+    expect: {
+      drafts: {
+        blog: { title: "Unlock growth with our pricing", slug: "unlock-growth-with-our-pricing", sections: ["Materials first"] },
+        reel: { hook: "Unlock growth with our pricing — in 1 point.", beats: ["1. Materials first"], cta: "Full post on the blog, link in bio." },
+        carousel: { slides: ["1/3 Unlock growth with our pricing", "2/3 Materials first", "3/3 Read the full post on the blog"] },
+        facebook: { text: "Unlock growth with our pricing\n\n• Materials first\n\nNew on the blog: /blog/unlock-growth-with-our-pricing" }
+      },
+      slopFlags: ["unlock"],
+      calendar: [
+        { date: "2027-01-05", day: "Tue", timeIST: "09:30", timeUTC: "04:00", channel: "WordPress", piece: "Blog post", status: "held: fix flagged words" },
+        { date: "2027-01-05", day: "Tue", timeIST: "11:00", timeUTC: "05:30", channel: "Facebook", piece: "Facebook post", status: "held: fix flagged words" },
+        { date: "2027-01-05", day: "Tue", timeIST: "19:00", timeUTC: "13:30", channel: "Instagram", piece: "Reel", status: "held: fix flagged words" },
+        { date: "2027-01-07", day: "Thu", timeIST: "12:30", timeUTC: "07:00", channel: "Instagram + Facebook", piece: "Carousel", status: "held: fix flagged words" }
+      ],
+      summary: { scheduled: 0, held: 4 }
+    }
+  },
+  {
+    input: { idea: "How we price custom furniture", points: ["Materials first"], weekStart: "2027-01-04", blogDays: ["Tue"], approvals: { blog: true } },
+    expect: { error: "Pick exactly two different weekdays (Mon–Fri) for blog posts." }
+  },
+  {
+    input: { idea: "   ", points: ["Materials first"], weekStart: "2027-01-04", blogDays: ["Tue", "Thu"], approvals: {} },
+    expect: { error: "Add a content idea first." }
+  }
+];
+
+(function () {
+  var DAYS = ["Mon", "Tue", "Wed", "Thu", "Fri"];
+  var daysEl = document.getElementById("days");
+  DAYS.forEach(function (d) {
+    var l = document.createElement("label");
+    var c = document.createElement("input");
+    c.type = "checkbox"; c.value = d; c.checked = (d === "Tue" || d === "Thu");
+    l.appendChild(c); l.appendChild(document.createTextNode(" " + d));
+    daysEl.appendChild(l);
+  });
+  function esc(s) { return String(s).replace(/[&<>"]/g, function (c) { return { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]; }); }
+  function val(id) { return document.getElementById(id).value; }
+  function chk(id) { return document.getElementById(id).checked; }
+  function fmtDate(iso) {
+    var d = new Date(iso + "T00:00:00Z");
+    return d.toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric", timeZone: "UTC" });
+  }
+  function run() {
+    var input = {
+      idea: val("idea"),
+      points: [val("p1"), val("p2"), val("p3")],
+      weekStart: val("week"),
+      blogDays: Array.prototype.slice.call(daysEl.querySelectorAll("input:checked")).map(function (c) { return c.value; }),
+      approvals: { blog: chk("a-blog"), reel: chk("a-reel"), carousel: chk("a-carousel"), facebook: chk("a-facebook") }
+    };
+    var r = window.sampleLogic(input);
+    var out = document.getElementById("out");
+    if (r.error) { out.innerHTML = '<div class="card error">' + esc(r.error) + '</div>'; return; }
+    var d = r.drafts, h = "";
+    h += "<h2>Drafts for review</h2>";
+    if (r.slopFlags.length) h += '<div class="warn">Flagged wording: <strong>' + esc(r.slopFlags.join(", ")) + "</strong>. Every piece is held until it's rewritten.</div>";
+    h += '<div class="drafts">';
+    h += '<div class="card draft"><h3>Blog post · WordPress</h3><pre>' + esc(d.blog.title + "\n/blog/" + d.blog.slug + "\n\n" + d.blog.sections.map(function (s) { return "## " + s; }).join("\n")) + "</pre></div>";
+    h += '<div class="card draft"><h3>Reel script · Instagram</h3><pre>' + esc("Hook: " + d.reel.hook + "\n" + d.reel.beats.join("\n") + "\nCTA: " + d.reel.cta) + "</pre></div>";
+    h += '<div class="card draft"><h3>Carousel · Instagram + Facebook</h3><pre>' + esc(d.carousel.slides.join("\n")) + "</pre></div>";
+    h += '<div class="card draft"><h3>Facebook post</h3><pre>' + esc(d.facebook.text) + "</pre></div>";
+    h += "</div>";
+    h += "<h2>Publishing calendar (IST)</h2>";
+    h += '<div class="card table-wrap"><table><thead><tr><th>Date</th><th>Time</th><th>Channel</th><th>Piece</th><th>Status</th></tr></thead><tbody>';
+    r.calendar.forEach(function (c) {
+      h += "<tr><td>" + esc(c.day + " " + fmtDate(c.date)) + "</td><td>" + esc(c.timeIST) + ' IST<div class="hint">' + esc(c.timeUTC) + " UTC</div></td><td>" + esc(c.channel) + "</td><td>" + esc(c.piece) + '</td><td><span class="pill ' + (c.status === "scheduled" ? "ok" : "held") + '">' + esc(c.status) + "</span></td></tr>";
+    });
+    h += "</tbody></table>";
+    h += '<p class="hint" style="margin-bottom:0">' + r.summary.scheduled + " scheduled, " + r.summary.held + " held.</p></div>";
+    out.innerHTML = h;
+  }
+  document.getElementById("run").addEventListener("click", run);
+  run();
+})();
+</script>
+<!-- factory-selftest --><script>/* factory-selftest: runs the sample's own checks in the browser. The checker reads #selftest. */
+(function () {
+  var errors = [];
+  window.addEventListener('error', function (e) { errors.push(String(e.message || e)); });
+  function eq(a, b) { return JSON.stringify(a) === JSON.stringify(b); }
+  window.addEventListener('load', async function () {
+    var box = document.createElement('div');
+    box.id = 'selftest';
+    var tests = window.SAMPLE_TESTS || [], fn = window.sampleLogic, pass = 0, notes = [];
+    if (typeof fn !== 'function' || !tests.length) {
+      box.dataset.result = 'fail';
+      box.textContent = 'Self-test: the page has no sampleLogic or SAMPLE_TESTS';
+    } else {
+      for (var i = 0; i < tests.length; i++) {
+        var t = tests[i];
+        try {
+          var got = await fn(t.input);
+          if (eq(got, t.expect)) pass++;
+          else notes.push('check ' + (i + 1) + ': expected ' + JSON.stringify(t.expect) + ', got ' + JSON.stringify(got));
+        } catch (e) { notes.push('check ' + (i + 1) + ' threw: ' + e.message); }
+      }
+      box.dataset.result = (pass === tests.length && !errors.length) ? 'pass' : 'fail';
+      box.textContent = 'Self-test: ' + pass + ' of ' + tests.length + ' checks passed on the sample data'
+        + (notes.length ? ' (' + notes.join('; ') + ')' : '') + (errors.length ? ' Page errors: ' + errors.join('; ') : '');
+    }
+    box.style.cssText = 'font:12px/1.4 system-ui,sans-serif;color:#667;max-width:760px;margin:32px auto 16px;padding:10px 14px;border-top:1px solid #e3e3ea';
+    document.body.appendChild(box);
+  });
+})();
+</script></body>
+</html>
