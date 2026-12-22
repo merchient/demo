@@ -1,0 +1,285 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Asignación automática de tareas en Odoo con n8n</title>
+<style>
+  :root { --accent: #714b67; --bg: #faf9fb; --line: #e3dde2; --text: #222; --muted: #666; }
+  * { box-sizing: border-box; }
+  body { margin: 0; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif; background: var(--bg); color: var(--text); line-height: 1.5; }
+  main { max-width: 760px; margin: 0 auto; padding: 32px 20px 48px; }
+  h1 { font-size: 1.6rem; margin: 0 0 6px; }
+  .sub { color: var(--muted); margin: 0 0 28px; }
+  section { background: #fff; border: 1px solid var(--line); border-radius: 10px; padding: 20px; margin-bottom: 20px; }
+  h2 { font-size: 1.05rem; margin: 0 0 14px; }
+  label { display: block; font-size: .85rem; color: var(--muted); margin-bottom: 4px; }
+  input, select { width: 100%; padding: 8px 10px; border: 1px solid var(--line); border-radius: 6px; font: inherit; background: #fff; }
+  .grid { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; }
+  .full { grid-column: 1 / -1; }
+  table { width: 100%; border-collapse: collapse; font-size: .9rem; }
+  th { text-align: left; font-weight: 600; color: var(--muted); font-size: .8rem; padding: 4px; }
+  td { padding: 4px; }
+  td input { padding: 6px 8px; }
+  button { background: var(--accent); color: #fff; border: 0; border-radius: 6px; padding: 10px 22px; font: inherit; font-weight: 600; cursor: pointer; margin-top: 16px; }
+  button:hover { opacity: .9; }
+  .hint { font-size: .8rem; color: var(--muted); margin-top: 8px; }
+  .badge { display: inline-block; padding: 3px 10px; border-radius: 99px; background: #efe7ee; color: var(--accent); font-weight: 600; font-size: .9rem; }
+  .badge.warn { background: #fdecea; color: #a33; }
+  pre { background: #f5f2f5; border-radius: 8px; padding: 14px; overflow-x: auto; font-size: .85rem; margin: 8px 0 0; }
+  .msg { border-left: 3px solid var(--accent); background: #f8f5f8; padding: 12px 14px; border-radius: 0 8px 8px 0; margin-top: 8px; }
+  .msg small { color: var(--muted); display: block; margin-bottom: 4px; }
+  ol { padding-left: 20px; margin: 0; }
+  ol li { margin-bottom: 6px; }
+  footer { text-align: center; color: var(--muted); font-size: .85rem; margin-top: 30px; }
+  @media (max-width: 560px) { .grid { grid-template-columns: 1fr; } h1 { font-size: 1.35rem; } }
+</style>
+</head>
+<body>
+<main>
+  <h1>Automatizar la asignación y el seguimiento de tareas del equipo en Odoo</h1>
+  <p class="sub">A working sample on made-up data. The real build connects to Odoo (Proyectos), n8n and an AI agent. · Una muestra funcional con datos inventados.</p>
+
+  <section>
+    <h2>1. Nueva tarea</h2>
+    <div class="grid">
+      <div class="full"><label for="title">Título</label><input id="title" value="Cliente no puede facturar"></div>
+      <div><label for="type">Tipo</label>
+        <select id="type"><option value="soporte">Soporte</option><option value="ventas">Ventas</option><option value="admin">Administración</option></select></div>
+      <div><label for="priority">Prioridad</label>
+        <select id="priority"><option value="alta">Alta (1 día)</option><option value="media">Media (3 días)</option><option value="baja">Baja (5 días)</option></select></div>
+      <div><label for="created">Fecha de creación</label><input id="created" type="date" value="2026-12-22"></div>
+    </div>
+  </section>
+
+  <section>
+    <h2>2. Carga actual del equipo</h2>
+    <table>
+      <thead><tr><th>Persona</th><th>Perfiles (soporte, ventas, admin)</th><th>Tareas abiertas</th></tr></thead>
+      <tbody id="team"></tbody>
+    </table>
+    <p class="hint">Regla: solo personas con el perfil del tipo de tarea y menos de 5 tareas abiertas. Gana la de menor carga; en empate, orden alfabético.</p>
+    <button id="run">Ejecutar flujo</button>
+  </section>
+
+  <section id="out" hidden>
+    <h2>3. Lo que haría el flujo de n8n</h2>
+    <p>Responsable: <span id="who" class="badge"></span></p>
+    <p class="hint" id="reason"></p>
+    <label style="margin-top:14px">Registro creado en Odoo (project.task)</label>
+    <pre id="record"></pre>
+    <label style="margin-top:14px">Notificación del agente de IA</label>
+    <div class="msg"><small id="msgto"></small><span id="msgtext"></span></div>
+  </section>
+
+  <section>
+    <h2>Cómo funciona la implementación real</h2>
+    <ol>
+      <li>Un trigger de n8n detecta cada tarea nueva en Odoo Proyectos (webhook o consulta XML-RPC/JSON-RPC).</li>
+      <li>n8n lee la carga del equipo desde Odoo: tareas abiertas por usuario y etiquetas de perfil.</li>
+      <li>Se aplica la regla de asignación y se actualiza la tarea en Odoo: responsable, prioridad, fecha límite y etapa.</li>
+      <li>Un agente de IA redacta el aviso al responsable (o al coordinador si nadie tiene capacidad) y lo publica en Odoo Discuss.</li>
+      <li>Un flujo diario de seguimiento revisa tareas vencidas y las reasigna o escala; todo queda documentado para su equipo.</li>
+    </ol>
+  </section>
+
+  <footer>Sample by Merchient</footer>
+</main>
+
+<script>
+window.sampleLogic = function (input) {
+  var MAX_OPEN = 5;
+  var SLA = { alta: 1, media: 3, baja: 5 };
+  var PROJECT = { soporte: "Soporte", ventas: "Ventas", admin: "Administración" };
+  var title = String(input.title || "").trim() || "(sin título)";
+  var type = input.type;
+  var priority = input.priority;
+  var project = PROJECT[type] || type;
+
+  var d = new Date(input.created + "T00:00:00Z");
+  d.setUTCDate(d.getUTCDate() + (SLA[priority] || 3));
+  var deadline = d.toISOString().slice(0, 10);
+
+  var candidates = (input.team || []).filter(function (m) {
+    return (m.skills || []).indexOf(type) !== -1 && Number(m.openTasks) < MAX_OPEN;
+  }).sort(function (a, b) {
+    if (a.openTasks !== b.openTasks) return a.openTasks - b.openTasks;
+    return a.name < b.name ? -1 : a.name > b.name ? 1 : 0;
+  });
+
+  var chosen = candidates[0] || null;
+  var odooTask = {
+    model: "project.task",
+    name: title,
+    project: project,
+    user: chosen ? chosen.name : null,
+    priority: priority === "alta" ? "1" : "0",
+    date_deadline: deadline,
+    tags: [type, priority],
+    stage: chosen ? "Nuevo" : "Por asignar"
+  };
+
+  if (!chosen) {
+    return {
+      assignee: null,
+      reason: "Nadie con perfil " + type + " tiene capacidad (máximo " + MAX_OPEN + " tareas abiertas).",
+      odooTask: odooTask,
+      notification: {
+        to: "Coordinador",
+        channel: "Odoo Discuss",
+        text: "La tarea «" + title + "» (" + project + ", prioridad " + priority + ") quedó sin responsable: nadie con perfil " + type + " tiene capacidad. Revisa la carga del equipo."
+      }
+    };
+  }
+
+  return {
+    assignee: chosen.name,
+    reason: "Candidatos con perfil " + type + " y capacidad: " + candidates.map(function (m) { return m.name; }).join(", ") + ". Elegido por menor carga (tareas abiertas: " + chosen.openTasks + ").",
+    odooTask: odooTask,
+    notification: {
+      to: chosen.name,
+      channel: "Odoo Discuss",
+      text: "Hola " + chosen.name + ", te asigné la tarea «" + title + "» en " + project + " (prioridad " + priority + "). Fecha límite: " + deadline + ". Ahora tienes " + (chosen.openTasks + 1) + " tareas abiertas."
+    }
+  };
+};
+
+(function () {
+  var TEAM = [
+    { name: "Ana", skills: ["soporte", "admin"], openTasks: 2 },
+    { name: "Bruno", skills: ["soporte"], openTasks: 1 },
+    { name: "Carla", skills: ["ventas"], openTasks: 4 },
+    { name: "Diego", skills: ["ventas", "admin"], openTasks: 5 }
+  ];
+
+  window.SAMPLE_TESTS = [
+    {
+      input: { title: "Cliente no puede facturar", type: "soporte", priority: "alta", created: "2026-12-22", team: TEAM },
+      expect: {
+        assignee: "Bruno",
+        reason: "Candidatos con perfil soporte y capacidad: Bruno, Ana. Elegido por menor carga (tareas abiertas: 1).",
+        odooTask: { model: "project.task", name: "Cliente no puede facturar", project: "Soporte", user: "Bruno", priority: "1", date_deadline: "2026-12-23", tags: ["soporte", "alta"], stage: "Nuevo" },
+        notification: { to: "Bruno", channel: "Odoo Discuss", text: "Hola Bruno, te asigné la tarea «Cliente no puede facturar» en Soporte (prioridad alta). Fecha límite: 2026-12-23. Ahora tienes 2 tareas abiertas." }
+      }
+    },
+    {
+      input: { title: "Conciliar extractos de diciembre", type: "admin", priority: "media", created: "2026-12-22", team: TEAM },
+      expect: {
+        assignee: "Ana",
+        reason: "Candidatos con perfil admin y capacidad: Ana. Elegido por menor carga (tareas abiertas: 2).",
+        odooTask: { model: "project.task", name: "Conciliar extractos de diciembre", project: "Administración", user: "Ana", priority: "0", date_deadline: "2026-12-25", tags: ["admin", "media"], stage: "Nuevo" },
+        notification: { to: "Ana", channel: "Odoo Discuss", text: "Hola Ana, te asigné la tarea «Conciliar extractos de diciembre» en Administración (prioridad media). Fecha límite: 2026-12-25. Ahora tienes 3 tareas abiertas." }
+      }
+    },
+    {
+      input: { title: "Seguimiento cotización Northwind Clinic", type: "ventas", priority: "baja", created: "2026-12-29", team: TEAM },
+      expect: {
+        assignee: "Carla",
+        reason: "Candidatos con perfil ventas y capacidad: Carla. Elegido por menor carga (tareas abiertas: 4).",
+        odooTask: { model: "project.task", name: "Seguimiento cotización Northwind Clinic", project: "Ventas", user: "Carla", priority: "0", date_deadline: "2027-01-03", tags: ["ventas", "baja"], stage: "Nuevo" },
+        notification: { to: "Carla", channel: "Odoo Discuss", text: "Hola Carla, te asigné la tarea «Seguimiento cotización Northwind Clinic» en Ventas (prioridad baja). Fecha límite: 2027-01-03. Ahora tienes 5 tareas abiertas." }
+      }
+    },
+    {
+      input: { title: "Llamar a Lead A", type: "ventas", priority: "alta", created: "2026-12-22", team: [
+        { name: "Carla", skills: ["ventas"], openTasks: 5 },
+        { name: "Diego", skills: ["ventas", "admin"], openTasks: 5 }
+      ] },
+      expect: {
+        assignee: null,
+        reason: "Nadie con perfil ventas tiene capacidad (máximo 5 tareas abiertas).",
+        odooTask: { model: "project.task", name: "Llamar a Lead A", project: "Ventas", user: null, priority: "1", date_deadline: "2026-12-23", tags: ["ventas", "alta"], stage: "Por asignar" },
+        notification: { to: "Coordinador", channel: "Odoo Discuss", text: "La tarea «Llamar a Lead A» (Ventas, prioridad alta) quedó sin responsable: nadie con perfil ventas tiene capacidad. Revisa la carga del equipo." }
+      }
+    },
+    {
+      input: { title: "Actualizar manual interno", type: "soporte", priority: "baja", created: "2026-12-22", team: [
+        { name: "Bruno", skills: ["soporte"], openTasks: 1 },
+        { name: "Ana", skills: ["soporte"], openTasks: 1 }
+      ] },
+      expect: {
+        assignee: "Ana",
+        reason: "Candidatos con perfil soporte y capacidad: Ana, Bruno. Elegido por menor carga (tareas abiertas: 1).",
+        odooTask: { model: "project.task", name: "Actualizar manual interno", project: "Soporte", user: "Ana", priority: "0", date_deadline: "2026-12-27", tags: ["soporte", "baja"], stage: "Nuevo" },
+        notification: { to: "Ana", channel: "Odoo Discuss", text: "Hola Ana, te asigné la tarea «Actualizar manual interno» en Soporte (prioridad baja). Fecha límite: 2026-12-27. Ahora tienes 2 tareas abiertas." }
+      }
+    }
+  ];
+
+  var tbody = document.getElementById("team");
+  TEAM.forEach(function (m) {
+    var tr = document.createElement("tr");
+    tr.innerHTML = '<td><input class="n"></td><td><input class="s"></td><td><input class="o" type="number" min="0"></td>';
+    tr.querySelector(".n").value = m.name;
+    tr.querySelector(".s").value = m.skills.join(", ");
+    tr.querySelector(".o").value = m.openTasks;
+    tbody.appendChild(tr);
+  });
+
+  function readTeam() {
+    var rows = tbody.querySelectorAll("tr"), team = [];
+    for (var i = 0; i < rows.length; i++) {
+      var name = rows[i].querySelector(".n").value.trim();
+      if (!name) continue;
+      team.push({
+        name: name,
+        skills: rows[i].querySelector(".s").value.split(",").map(function (s) { return s.trim().toLowerCase(); }).filter(Boolean),
+        openTasks: parseInt(rows[i].querySelector(".o").value, 10) || 0
+      });
+    }
+    return team;
+  }
+
+  function run() {
+    var out = window.sampleLogic({
+      title: document.getElementById("title").value,
+      type: document.getElementById("type").value,
+      priority: document.getElementById("priority").value,
+      created: document.getElementById("created").value || "2026-12-22",
+      team: readTeam()
+    });
+    var who = document.getElementById("who");
+    who.textContent = out.assignee || "Sin asignar";
+    who.className = out.assignee ? "badge" : "badge warn";
+    document.getElementById("reason").textContent = out.reason;
+    document.getElementById("record").textContent = JSON.stringify(out.odooTask, null, 2);
+    document.getElementById("msgto").textContent = "Para: " + out.notification.to + " · " + out.notification.channel;
+    document.getElementById("msgtext").textContent = out.notification.text;
+    document.getElementById("out").hidden = false;
+  }
+
+  document.getElementById("run").addEventListener("click", run);
+  run();
+})();
+</script>
+<!-- factory-selftest --><script>/* factory-selftest: runs the sample's own checks in the browser. The checker reads #selftest. */
+(function () {
+  var errors = [];
+  window.addEventListener('error', function (e) { errors.push(String(e.message || e)); });
+  function eq(a, b) { return JSON.stringify(a) === JSON.stringify(b); }
+  window.addEventListener('load', async function () {
+    var box = document.createElement('div');
+    box.id = 'selftest';
+    var tests = window.SAMPLE_TESTS || [], fn = window.sampleLogic, pass = 0, notes = [];
+    if (typeof fn !== 'function' || !tests.length) {
+      box.dataset.result = 'fail';
+      box.textContent = 'Self-test: the page has no sampleLogic or SAMPLE_TESTS';
+    } else {
+      for (var i = 0; i < tests.length; i++) {
+        var t = tests[i];
+        try {
+          var got = await fn(t.input);
+          if (eq(got, t.expect)) pass++;
+          else notes.push('check ' + (i + 1) + ': expected ' + JSON.stringify(t.expect) + ', got ' + JSON.stringify(got));
+        } catch (e) { notes.push('check ' + (i + 1) + ' threw: ' + e.message); }
+      }
+      box.dataset.result = (pass === tests.length && !errors.length) ? 'pass' : 'fail';
+      box.textContent = 'Self-test: ' + pass + ' of ' + tests.length + ' checks passed on the sample data'
+        + (notes.length ? ' (' + notes.join('; ') + ')' : '') + (errors.length ? ' Page errors: ' + errors.join('; ') : '');
+    }
+    box.style.cssText = 'font:12px/1.4 system-ui,sans-serif;color:#667;max-width:760px;margin:32px auto 16px;padding:10px 14px;border-top:1px solid #e3e3ea';
+    document.body.appendChild(box);
+  });
+})();
+</script></body>
+</html>
