@@ -1,0 +1,440 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>WhatsApp scrap order and Kanta slip assistant: sample</title>
+<style>
+  :root { --accent: #1f7a5a; --ink: #1d2327; --muted: #5f6b72; --line: #e2e6e9; --bg: #f7f8f9; }
+  * { box-sizing: border-box; }
+  body { margin: 0; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif; color: var(--ink); background: var(--bg); line-height: 1.5; }
+  main { max-width: 760px; margin: 0 auto; padding: 32px 20px 48px; }
+  h1 { font-size: 1.6rem; margin: 0 0 6px; line-height: 1.25; }
+  .lead { color: var(--muted); margin: 0 0 28px; }
+  h2 { font-size: 1.1rem; margin: 32px 0 10px; }
+  label { display: block; font-weight: 600; margin: 18px 0 6px; }
+  .hint { font-weight: 400; color: var(--muted); font-size: .9rem; }
+  textarea { width: 100%; min-height: 190px; padding: 12px; font: inherit; font-size: .95rem; border: 1px solid var(--line); border-radius: 8px; background: #fff; resize: vertical; }
+  .row { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 14px; }
+  button { font: inherit; border-radius: 8px; padding: 10px 18px; cursor: pointer; border: 1px solid var(--line); background: #fff; color: var(--ink); }
+  button.primary { background: var(--accent); border-color: var(--accent); color: #fff; font-weight: 600; }
+  .card { background: #fff; border: 1px solid var(--line); border-radius: 10px; padding: 16px 18px; margin-top: 14px; }
+  .bubble { background: #e7f5ee; border-radius: 10px 10px 10px 2px; padding: 12px 14px; white-space: pre-wrap; max-width: 520px; }
+  .status { display: inline-block; padding: 3px 10px; border-radius: 999px; font-size: .85rem; font-weight: 600; background: #fff4d6; color: #7a5a00; }
+  .status.ok { background: #e7f5ee; color: var(--accent); }
+  table { width: 100%; border-collapse: collapse; font-size: .93rem; }
+  td { padding: 7px 6px; border-bottom: 1px solid var(--line); vertical-align: top; }
+  td:first-child { color: var(--muted); width: 42%; }
+  ul.checks { margin: 10px 0 0; padding-left: 20px; }
+  ul.checks li.bad { color: #a23b2a; }
+  .muted { color: var(--muted); }
+  ol.steps li { margin-bottom: 8px; }
+  footer { margin-top: 40px; color: var(--muted); font-size: .9rem; border-top: 1px solid var(--line); padding-top: 16px; }
+</style>
+</head>
+<body>
+<main>
+  <h1>WhatsApp order and dispatch assistant for scrap orders and Kanta slips</h1>
+  <p class="lead">A working sample on made-up data. The real build connects to WhatsApp Business Cloud API, n8n or Make.com, OpenAI gpt-4o Vision, Google Sheets and Shkun ERP.</p>
+
+  <div class="row">
+    <button data-preset="0">Complete order + slip</button>
+    <button data-preset="1">Half-filled order</button>
+    <button data-preset="2">Bad GSTIN + slip mismatch</button>
+  </div>
+
+  <label for="msg">Customer's WhatsApp message <span class="hint">(edit freely: one detail per line, like "Qty: 12 ton")</span></label>
+  <textarea id="msg"></textarea>
+
+  <label for="slip">Weighbridge (Kanta) slip, as read from the photo <span class="hint">(simulates the gpt-4o Vision output; leave empty if no photo yet)</span></label>
+  <textarea id="slip" style="min-height:140px"></textarea>
+
+  <div class="row"><button class="primary" id="run">Run</button></div>
+
+  <div id="out"></div>
+
+  <h2>How the real build works</h2>
+  <ol class="steps">
+    <li>A WhatsApp Business Cloud API webhook sends each customer message or slip photo into an n8n (or Make.com) workflow.</li>
+    <li>OpenAI gpt-4o pulls the order fields out of the message. The same checks as this page find what's missing and reply on WhatsApp with follow-up questions until the order is complete.</li>
+    <li>The assistant sends a confirmation summary. When the customer replies YES, the order row goes into the Orders tab in Google Sheets.</li>
+    <li>For Kanta slip photos, gpt-4o Vision reads the slip number, vehicle and weights. The workflow checks net = gross − tare and that the vehicle matches the order, then writes to the Slips tab and flags anything that doesn't match.</li>
+    <li>Dispatch and status updates go back to the customer on WhatsApp. Confirmed orders with GST details can then be exported to Shkun ERP for billing.</li>
+  </ol>
+
+  <footer>Sample by Merchient</footer>
+</main>
+
+<script>
+(function () {
+  var ALIASES = {
+    customer: ["name", "customer", "customer name", "party"],
+    scrap_type: ["scrap", "scrap type", "material", "type", "item"],
+    quantity: ["qty", "quantity", "weight"],
+    rate: ["rate", "price"],
+    address: ["address", "pickup", "delivery", "pickup address", "delivery address", "site"],
+    vehicle: ["vehicle", "truck", "vehicle no", "gaadi"],
+    driver: ["driver", "driver name"],
+    payment: ["payment", "payment terms", "terms"],
+    gst: ["gst", "gstin", "gst no"],
+    instructions: ["note", "notes", "instructions", "special instructions", "remarks"]
+  };
+  var REQUIRED = ["customer", "scrap_type", "quantity", "rate", "address", "vehicle", "driver", "payment", "gst"];
+  var QUESTIONS = {
+    customer: "What name should the order be under?",
+    scrap_type: "Which scrap type is it (e.g. HMS, turnings, cast iron)?",
+    quantity: "Roughly how much quantity, in kg or tons?",
+    rate: "What rate was agreed (per kg or per ton)?",
+    address: "What is the pickup or delivery address?",
+    vehicle: "Which vehicle number will carry it?",
+    driver: "Who is the driver for this trip?",
+    payment: "What are the payment terms (e.g. advance, 7 days credit)?",
+    gst: "Please share the buyer's GSTIN, or reply Unregistered."
+  };
+  var GST_RE = /^\d{2}[A-Z]{5}\d{4}[A-Z][A-Z\d]Z[A-Z\d]$/;
+
+  function num(s) {
+    var m = String(s).match(/(\d[\d,]*(?:\.\d+)?)/);
+    return m ? parseFloat(m[1].replace(/,/g, "")) : null;
+  }
+  function plate(s) { return String(s).toUpperCase().replace(/[^A-Z0-9]/g, ""); }
+
+  function fieldFor(key) {
+    for (var f in ALIASES) { if (ALIASES[f].indexOf(key) !== -1) return f; }
+    return null;
+  }
+
+  function parseSlip(text, order) {
+    if (!text || !String(text).trim()) return null;
+    function grab(re) { var m = text.match(re); return m ? m[1].trim() : null; }
+    var slipNo = grab(/slip\s*(?:no|number)\.?\s*[:\-]\s*([A-Z0-9\-\/]+)/i);
+    var date = grab(/date\s*[:\-]\s*([0-9]{1,2}[\/\-.][0-9]{1,2}[\/\-.][0-9]{2,4})/i);
+    var veh = grab(/(?:vehicle|truck)(?:\s*no\.?)?\s*[:\-]\s*([A-Z0-9 \-]+)/i);
+    var g = grab(/gross(?:\s*wt\.?)?\s*[:\-]\s*([\d,]+)/i);
+    var t = grab(/tare(?:\s*wt\.?)?\s*[:\-]\s*([\d,]+)/i);
+    var n = grab(/net(?:\s*wt\.?)?\s*[:\-]\s*([\d,]+)/i);
+    var gross = g ? num(g) : null, tare = t ? num(t) : null, printed = n ? num(n) : null;
+    var vehicle = veh ? plate(veh) : null;
+    var checks = [], net;
+    if (gross !== null && tare !== null) {
+      net = gross - tare;
+      if (printed !== null) {
+        if (printed === net) checks.push("Net weight matches gross - tare (" + net + " kg)");
+        else checks.push("Printed net " + printed + " kg does not match gross - tare " + net + " kg - flag for review");
+      }
+    } else {
+      net = printed;
+      checks.push("Gross or tare weight not readable - ask for a clearer photo");
+    }
+    if (vehicle && order.vehicle) {
+      if (vehicle === order.vehicle) checks.push("Vehicle matches order (" + vehicle + ")");
+      else checks.push("Vehicle on slip " + vehicle + " does not match order " + order.vehicle);
+    }
+    var finalAmount = (net !== null && order.rate_per_kg !== null) ? Math.round(net * order.rate_per_kg) : null;
+    return {
+      slip_no: slipNo, date: date, vehicle: vehicle,
+      gross_kg: gross, tare_kg: tare, printed_net_kg: printed, net_kg: net,
+      final_amount: finalAmount, checks: checks
+    };
+  }
+
+  window.sampleLogic = function (input) {
+    var message = (input && input.message) || "";
+    var raw = {}, addrType = null, badGst = null;
+    String(message).split(/\r?\n/).forEach(function (line) {
+      var m = line.match(/^\s*([A-Za-z ]+?)\s*[:\-–]\s*(.+)$/);
+      if (!m) return;
+      var key = m[1].toLowerCase().replace(/\s+/g, " ").trim();
+      var f = fieldFor(key);
+      if (!f) return;
+      raw[f] = m[2].trim();
+      if (f === "address") addrType = key.indexOf("delivery") !== -1 ? "Delivery" : "Pickup";
+    });
+
+    var qtyKg = null;
+    if (raw.quantity) {
+      var qm = raw.quantity.match(/(\d[\d,]*(?:\.\d+)?)\s*(kgs?|tonnes?|tons?|mt|t|quintals?|qtl)?/i);
+      if (qm) {
+        var q = parseFloat(qm[1].replace(/,/g, "")), u = (qm[2] || "kg").toLowerCase(), mult = 1;
+        if (/^(tonnes?|tons?|mt|t)$/.test(u)) mult = 1000;
+        else if (/^(quintals?|qtl)$/.test(u)) mult = 100;
+        qtyKg = Math.round(q * mult);
+      }
+    }
+    var ratePerKg = null;
+    if (raw.rate) {
+      var r = num(raw.rate);
+      if (r !== null) {
+        if (/ton|mt/i.test(raw.rate)) r = r / 1000;
+        else if (/quintal|qtl/i.test(raw.rate)) r = r / 100;
+        ratePerKg = Math.round(r * 100) / 100;
+      }
+    }
+    var gst = null;
+    if (raw.gst) {
+      var gv = raw.gst.toUpperCase().replace(/\s+/g, "");
+      if (/^(NONE|NA|UNREGISTERED|URD)$/.test(gv)) gst = "Unregistered";
+      else if (GST_RE.test(gv)) gst = gv;
+      else badGst = gv;
+    }
+
+    var order = {
+      customer: raw.customer || null,
+      scrap_type: raw.scrap_type || null,
+      qty_kg: qtyKg,
+      rate_per_kg: ratePerKg,
+      est_amount: (qtyKg !== null && ratePerKg !== null) ? Math.round(qtyKg * ratePerKg) : null,
+      address_type: raw.address ? addrType : null,
+      address: raw.address || null,
+      vehicle: raw.vehicle ? plate(raw.vehicle) : null,
+      driver: raw.driver || null,
+      payment: raw.payment || null,
+      gst: gst,
+      instructions: raw.instructions || "None"
+    };
+
+    var have = {
+      customer: order.customer, scrap_type: order.scrap_type, quantity: order.qty_kg,
+      rate: order.rate_per_kg, address: order.address, vehicle: order.vehicle,
+      driver: order.driver, payment: order.payment, gst: order.gst
+    };
+    var missing = REQUIRED.filter(function (k) { return have[k] === null; });
+
+    var reply, sheetRow = null, status;
+    if (missing.length) {
+      status = "awaiting_info";
+      var qs = missing.map(function (k, i) {
+        var q = (k === "gst" && badGst)
+          ? "The GSTIN " + badGst + " doesn't look right (it should be 15 characters). Please re-send it, or reply Unregistered."
+          : QUESTIONS[k];
+        return (i + 1) + ". " + q;
+      });
+      reply = (order.customer ? "Thanks " + order.customer + "! " : "Thanks! ") +
+        "To book this order I still need:\n" + qs.join("\n");
+    } else {
+      status = "ready_to_confirm";
+      reply = "Please confirm your order, " + order.customer + ":\n" +
+        order.scrap_type + " - " + order.qty_kg + " kg @ Rs " + order.rate_per_kg + "/kg = approx Rs " + order.est_amount + "\n" +
+        order.address_type + ": " + order.address + "\n" +
+        "Vehicle " + order.vehicle + ", driver " + order.driver + "\n" +
+        "Payment: " + order.payment + " | GST: " + order.gst + "\n" +
+        "Note: " + order.instructions + "\n" +
+        "Reply YES to confirm or send corrections.";
+      sheetRow = {
+        "Customer": order.customer,
+        "Scrap Type": order.scrap_type,
+        "Qty (kg)": order.qty_kg,
+        "Rate (Rs/kg)": order.rate_per_kg,
+        "Est. Amount (Rs)": order.est_amount,
+        "Pickup/Delivery": order.address_type,
+        "Address": order.address,
+        "Vehicle": order.vehicle,
+        "Driver": order.driver,
+        "Payment Terms": order.payment,
+        "GSTIN": order.gst,
+        "Instructions": order.instructions,
+        "Status": "Awaiting YES"
+      };
+    }
+
+    return {
+      status: status,
+      missing: missing,
+      reply: reply,
+      order: order,
+      sheetRow: sheetRow,
+      slip: parseSlip((input && input.slip) || "", order)
+    };
+  };
+
+  var PRESETS = [
+    {
+      message: "Sat sri akal ji, new order\nName: Lakeview Metal Traders\nScrap: HMS 1&2\nQty: 12 ton\nRate: 34000 per ton\nPickup: Plot 14, Industrial Area Phase 2\nVehicle: PB 10 AB 1234\nDriver: Harjit\nPayment: 7 days credit\nGST: 03ABCDE1234F1Z5\nNote: Load after 2 pm",
+      slip: "Slip No: K-1043\nDate: 18-12-2026\nVehicle No: PB-10-AB-1234\nGross Wt: 18,450 kg\nTare Wt: 6,200 kg\nNet Wt: 12,250 kg"
+    },
+    {
+      message: "Name: Lakeview Metal Traders\nScrap: Turnings\nQty: 40 quintal",
+      slip: ""
+    },
+    {
+      message: "Name: Riverbend Scrap Co\nScrap: Cast iron\nQty: 800 kg\nRate: Rs 41/kg\nDelivery: Gate 3, Riverside Foundry\nVehicle: PB 13 C 5521\nDriver: Manpreet\nPayment: Advance\nGST: 03ABC123",
+      slip: "Slip No: K-1051\nDate: 19-12-2026\nVehicle No: PB 13 C 5512\nGross Wt: 9,340 kg\nTare Wt: 8,520 kg\nNet Wt: 830 kg"
+    }
+  ];
+
+  window.SAMPLE_TESTS = [
+    {
+      input: { message: PRESETS[0].message, slip: PRESETS[0].slip },
+      expect: {
+        status: "ready_to_confirm",
+        missing: [],
+        reply: "Please confirm your order, Lakeview Metal Traders:\nHMS 1&2 - 12000 kg @ Rs 34/kg = approx Rs 408000\nPickup: Plot 14, Industrial Area Phase 2\nVehicle PB10AB1234, driver Harjit\nPayment: 7 days credit | GST: 03ABCDE1234F1Z5\nNote: Load after 2 pm\nReply YES to confirm or send corrections.",
+        order: {
+          customer: "Lakeview Metal Traders", scrap_type: "HMS 1&2", qty_kg: 12000, rate_per_kg: 34,
+          est_amount: 408000, address_type: "Pickup", address: "Plot 14, Industrial Area Phase 2",
+          vehicle: "PB10AB1234", driver: "Harjit", payment: "7 days credit", gst: "03ABCDE1234F1Z5",
+          instructions: "Load after 2 pm"
+        },
+        sheetRow: {
+          "Customer": "Lakeview Metal Traders", "Scrap Type": "HMS 1&2", "Qty (kg)": 12000, "Rate (Rs/kg)": 34,
+          "Est. Amount (Rs)": 408000, "Pickup/Delivery": "Pickup", "Address": "Plot 14, Industrial Area Phase 2",
+          "Vehicle": "PB10AB1234", "Driver": "Harjit", "Payment Terms": "7 days credit", "GSTIN": "03ABCDE1234F1Z5",
+          "Instructions": "Load after 2 pm", "Status": "Awaiting YES"
+        },
+        slip: {
+          slip_no: "K-1043", date: "18-12-2026", vehicle: "PB10AB1234", gross_kg: 18450, tare_kg: 6200,
+          printed_net_kg: 12250, net_kg: 12250, final_amount: 416500,
+          checks: ["Net weight matches gross - tare (12250 kg)", "Vehicle matches order (PB10AB1234)"]
+        }
+      }
+    },
+    {
+      input: { message: PRESETS[1].message, slip: "" },
+      expect: {
+        status: "awaiting_info",
+        missing: ["rate", "address", "vehicle", "driver", "payment", "gst"],
+        reply: "Thanks Lakeview Metal Traders! To book this order I still need:\n1. What rate was agreed (per kg or per ton)?\n2. What is the pickup or delivery address?\n3. Which vehicle number will carry it?\n4. Who is the driver for this trip?\n5. What are the payment terms (e.g. advance, 7 days credit)?\n6. Please share the buyer's GSTIN, or reply Unregistered.",
+        order: {
+          customer: "Lakeview Metal Traders", scrap_type: "Turnings", qty_kg: 4000, rate_per_kg: null,
+          est_amount: null, address_type: null, address: null, vehicle: null, driver: null,
+          payment: null, gst: null, instructions: "None"
+        },
+        sheetRow: null,
+        slip: null
+      }
+    },
+    {
+      input: { message: PRESETS[2].message, slip: PRESETS[2].slip },
+      expect: {
+        status: "awaiting_info",
+        missing: ["gst"],
+        reply: "Thanks Riverbend Scrap Co! To book this order I still need:\n1. The GSTIN 03ABC123 doesn't look right (it should be 15 characters). Please re-send it, or reply Unregistered.",
+        order: {
+          customer: "Riverbend Scrap Co", scrap_type: "Cast iron", qty_kg: 800, rate_per_kg: 41,
+          est_amount: 32800, address_type: "Delivery", address: "Gate 3, Riverside Foundry",
+          vehicle: "PB13C5521", driver: "Manpreet", payment: "Advance", gst: null, instructions: "None"
+        },
+        sheetRow: null,
+        slip: {
+          slip_no: "K-1051", date: "19-12-2026", vehicle: "PB13C5512", gross_kg: 9340, tare_kg: 8520,
+          printed_net_kg: 830, net_kg: 820, final_amount: 33620,
+          checks: [
+            "Printed net 830 kg does not match gross - tare 820 kg - flag for review",
+            "Vehicle on slip PB13C5512 does not match order PB13C5521"
+          ]
+        }
+      }
+    },
+    {
+      input: { message: "", slip: "" },
+      expect: {
+        status: "awaiting_info",
+        missing: ["customer", "scrap_type", "quantity", "rate", "address", "vehicle", "driver", "payment", "gst"],
+        reply: "Thanks! To book this order I still need:\n1. What name should the order be under?\n2. Which scrap type is it (e.g. HMS, turnings, cast iron)?\n3. Roughly how much quantity, in kg or tons?\n4. What rate was agreed (per kg or per ton)?\n5. What is the pickup or delivery address?\n6. Which vehicle number will carry it?\n7. Who is the driver for this trip?\n8. What are the payment terms (e.g. advance, 7 days credit)?\n9. Please share the buyer's GSTIN, or reply Unregistered.",
+        order: {
+          customer: null, scrap_type: null, qty_kg: null, rate_per_kg: null, est_amount: null,
+          address_type: null, address: null, vehicle: null, driver: null, payment: null, gst: null,
+          instructions: "None"
+        },
+        sheetRow: null,
+        slip: null
+      }
+    }
+  ];
+
+  function esc(s) {
+    return String(s === null || s === undefined ? "—" : s)
+      .replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+  }
+  function table(obj) {
+    return "<table>" + Object.keys(obj).map(function (k) {
+      return "<tr><td>" + esc(k) + "</td><td>" + esc(obj[k]) + "</td></tr>";
+    }).join("") + "</table>";
+  }
+
+  function run() {
+    var res = window.sampleLogic({
+      message: document.getElementById("msg").value,
+      slip: document.getElementById("slip").value
+    });
+    var h = "";
+    h += "<h2>Assistant's WhatsApp reply</h2><div class='card'>" +
+      "<span class='status " + (res.status === "ready_to_confirm" ? "ok" : "") + "'>" +
+      (res.status === "ready_to_confirm" ? "Ready to confirm" : "Waiting on " + res.missing.length + " detail(s)") +
+      "</span><div class='bubble' style='margin-top:12px'>" + esc(res.reply) + "</div></div>";
+
+    h += "<h2>Google Sheet row (Orders tab)</h2><div class='card'>";
+    if (res.sheetRow) {
+      h += table(res.sheetRow) + "<p class='muted' style='margin:10px 0 0'>Saved once the customer replies YES.</p>";
+    } else {
+      h += "<p class='muted' style='margin:0'>Nothing saved yet. The row is written once every required detail is in and the customer confirms.</p>";
+    }
+    h += "</div>";
+
+    h += "<h2>Kanta slip (Slips tab)</h2><div class='card'>";
+    if (res.slip) {
+      var s = res.slip;
+      h += table({
+        "Slip No": s.slip_no, "Date": s.date, "Vehicle": s.vehicle,
+        "Gross (kg)": s.gross_kg, "Tare (kg)": s.tare_kg, "Printed Net (kg)": s.printed_net_kg,
+        "Net used (kg)": s.net_kg, "Final amount on net (Rs)": s.final_amount
+      });
+      if (s.checks.length) {
+        h += "<ul class='checks'>" + s.checks.map(function (c) {
+          var bad = /does not match|not readable/.test(c);
+          return "<li class='" + (bad ? "bad" : "") + "'>" + esc(c) + "</li>";
+        }).join("") + "</ul>";
+      }
+    } else {
+      h += "<p class='muted' style='margin:0'>No slip photo yet.</p>";
+    }
+    h += "</div>";
+    document.getElementById("out").innerHTML = h;
+  }
+
+  function load(i) {
+    document.getElementById("msg").value = PRESETS[i].message;
+    document.getElementById("slip").value = PRESETS[i].slip;
+    run();
+  }
+
+  document.addEventListener("DOMContentLoaded", function () {
+    document.getElementById("run").addEventListener("click", run);
+    Array.prototype.forEach.call(document.querySelectorAll("[data-preset]"), function (b) {
+      b.addEventListener("click", function () { load(+b.getAttribute("data-preset")); });
+    });
+    load(0);
+  });
+})();
+</script>
+<!-- factory-selftest --><script>/* factory-selftest: runs the sample's own checks in the browser. The checker reads #selftest. */
+(function () {
+  var errors = [];
+  window.addEventListener('error', function (e) { errors.push(String(e.message || e)); });
+  function eq(a, b) { return JSON.stringify(a) === JSON.stringify(b); }
+  window.addEventListener('load', async function () {
+    var box = document.createElement('div');
+    box.id = 'selftest';
+    var tests = window.SAMPLE_TESTS || [], fn = window.sampleLogic, pass = 0, notes = [];
+    if (typeof fn !== 'function' || !tests.length) {
+      box.dataset.result = 'fail';
+      box.textContent = 'Self-test: the page has no sampleLogic or SAMPLE_TESTS';
+    } else {
+      for (var i = 0; i < tests.length; i++) {
+        var t = tests[i];
+        try {
+          var got = await fn(t.input);
+          if (eq(got, t.expect)) pass++;
+          else notes.push('check ' + (i + 1) + ': expected ' + JSON.stringify(t.expect) + ', got ' + JSON.stringify(got));
+        } catch (e) { notes.push('check ' + (i + 1) + ' threw: ' + e.message); }
+      }
+      box.dataset.result = (pass === tests.length && !errors.length) ? 'pass' : 'fail';
+      box.textContent = 'Self-test: ' + pass + ' of ' + tests.length + ' checks passed on the sample data'
+        + (notes.length ? ' (' + notes.join('; ') + ')' : '') + (errors.length ? ' Page errors: ' + errors.join('; ') : '');
+    }
+    box.style.cssText = 'font:12px/1.4 system-ui,sans-serif;color:#667;max-width:760px;margin:32px auto 16px;padding:10px 14px;border-top:1px solid #e3e3ea';
+    document.body.appendChild(box);
+  });
+})();
+</script></body>
+</html>
