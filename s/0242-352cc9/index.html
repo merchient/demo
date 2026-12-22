@@ -1,0 +1,270 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Behavior-triggered follow-up emails, logged in the CRM</title>
+<style>
+  :root { --accent: #2f6fdf; --ink: #1d2330; --muted: #5d6677; --line: #e3e7ee; --bg: #f7f8fb; }
+  * { box-sizing: border-box; }
+  body { margin: 0; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif; color: var(--ink); background: var(--bg); line-height: 1.55; }
+  main { max-width: 760px; margin: 0 auto; padding: 40px 20px 24px; }
+  h1 { font-size: 1.7rem; line-height: 1.25; margin: 0 0 8px; }
+  .lede { color: var(--muted); margin: 0 0 28px; }
+  h2 { font-size: 1.1rem; margin: 0 0 14px; }
+  .card { background: #fff; border: 1px solid var(--line); border-radius: 12px; padding: 22px; margin-bottom: 22px; }
+  .grid { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; }
+  @media (max-width: 560px) { .grid { grid-template-columns: 1fr; } }
+  label { display: block; font-size: .85rem; color: var(--muted); margin-bottom: 4px; }
+  input, select { width: 100%; padding: 9px 10px; border: 1px solid var(--line); border-radius: 8px; font: inherit; color: var(--ink); background: #fff; }
+  .behaviors { display: flex; flex-wrap: wrap; gap: 8px; margin: 18px 0; }
+  .behaviors button { border: 1px solid var(--line); background: #fff; padding: 8px 14px; border-radius: 999px; font: inherit; cursor: pointer; color: var(--ink); }
+  .behaviors button.on { border-color: var(--accent); background: var(--accent); color: #fff; }
+  .run { background: var(--accent); color: #fff; border: 0; padding: 11px 22px; border-radius: 8px; font: inherit; font-weight: 600; cursor: pointer; }
+  .pill { display: inline-block; font-size: .8rem; padding: 3px 10px; border-radius: 999px; background: #e8effc; color: var(--accent); font-weight: 600; margin-right: 6px; }
+  .meta { color: var(--muted); font-size: .9rem; margin: 10px 0 14px; }
+  .email { border: 1px solid var(--line); border-radius: 10px; padding: 16px; background: #fbfcfe; }
+  .email .subj { font-weight: 600; margin-bottom: 10px; }
+  .email pre, .log { white-space: pre-wrap; font-family: inherit; margin: 0; }
+  .log { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: .85rem; background: #f1f3f7; border-radius: 10px; padding: 14px; margin-top: 14px; }
+  ol li { margin-bottom: 6px; }
+  footer { text-align: center; color: var(--muted); font-size: .85rem; padding: 10px 0 30px; }
+</style>
+</head>
+<body>
+<main>
+  <h1>Pick what a lead did, see the follow-up email, when it sends and what lands in the CRM</h1>
+  <p class="lede">A working sample on made-up data. The real build connects to HubSpot or Salesforce, Segment, OpenAI and Zapier or Make.</p>
+
+  <section class="card">
+    <h2>1. The lead</h2>
+    <div class="grid">
+      <div><label for="firstName">First name</label><input id="firstName" value="Dana"></div>
+      <div><label for="company">Company</label><input id="company" value="Northwind Clinic"></div>
+      <div><label for="email">Email</label><input id="email" value="dana@example.com"></div>
+      <div><label for="product">Product they looked at</label><input id="product" value="booking assistant"></div>
+      <div><label for="rep">Sales rep</label><input id="rep" value="Alex"></div>
+      <div><label for="touchCount">Emails sent so far</label><input id="touchCount" type="number" min="0" value="1"></div>
+      <div><label for="lastActivity">Time of last activity</label><input id="lastActivity" type="datetime-local" value="2026-12-22T10:30"></div>
+    </div>
+    <h2 style="margin-top:22px">2. What the lead did</h2>
+    <div class="behaviors" id="behaviors">
+      <button data-b="opened" class="on">Opened email</button>
+      <button data-b="clicked">Clicked link</button>
+      <button data-b="no_reply">No reply</button>
+      <button data-b="replied">Replied</button>
+    </div>
+    <button class="run" id="run">Run</button>
+  </section>
+
+  <section class="card" id="out">
+    <h2>3. What the automation does</h2>
+    <div id="result"></div>
+  </section>
+
+  <section class="card">
+    <h2>How the real build works</h2>
+    <ol>
+      <li>Segment (or HubSpot/Salesforce email tracking) sends each open, click or reply as an event to Zapier or Make.</li>
+      <li>The rule on this page picks the action, tone and send window, and stops the sequence after 4 unanswered emails.</li>
+      <li>OpenAI (GPT-4) writes the email from an editable prompt, using the lead's CRM fields and the chosen tone.</li>
+      <li>The email is scheduled from the CRM, and the stage change and activity are logged on the contact record.</li>
+      <li>Opens, replies and stage moves feed a dashboard so the sales team can see response rates and tweak prompts.</li>
+    </ol>
+  </section>
+</main>
+<footer>Sample by Merchient</footer>
+
+<script>
+(function () {
+  function pad(n) { return (n < 10 ? "0" : "") + n; }
+  function parseTs(s) {
+    var m = /^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2})/.exec(String(s || ""));
+    if (!m) return null;
+    return new Date(Date.UTC(+m[1], +m[2] - 1, +m[3], +m[4], +m[5]));
+  }
+  function fmt(d) {
+    return d.getUTCFullYear() + "-" + pad(d.getUTCMonth() + 1) + "-" + pad(d.getUTCDate()) + " " + pad(d.getUTCHours()) + ":" + pad(d.getUTCMinutes());
+  }
+  // Business hours 09:00-17:00: early sends wait until 09:00, late sends move to next day 09:00.
+  function scheduleSend(lastActivity, delayHours) {
+    var d = parseTs(lastActivity);
+    if (!d) return null;
+    d = new Date(d.getTime() + delayHours * 3600000);
+    var h = d.getUTCHours();
+    if (h < 9) {
+      d.setUTCHours(9, 0, 0, 0);
+    } else if (h >= 17) {
+      d = new Date(d.getTime() + 86400000);
+      d.setUTCHours(9, 0, 0, 0);
+    }
+    return fmt(d);
+  }
+
+  var PLAYBOOK = {
+    opened: {
+      tone: "helpful", delayHours: 24, stage: "Engaged",
+      subject: function (l) { return "Quick follow-up on our " + l.product; },
+      body: function (l) { return "Hi " + l.firstName + ",\n\nI noticed you had a look at my note about our " + l.product + ". Teams like " + l.company + " usually start with one question: how much time will this save each week? Happy to send a short example built on your numbers.\n\nBest,\n" + l.rep; }
+    },
+    clicked: {
+      tone: "direct", delayHours: 2, stage: "Hot lead",
+      subject: function (l) { return l.firstName + ", want a 15-minute walkthrough?"; },
+      body: function (l) { return "Hi " + l.firstName + ",\n\nYou checked out the " + l.product + " page, so I'll keep this short. Would a 15-minute walkthrough this week help " + l.company + " decide if it fits? Just reply with a time that works.\n\nBest,\n" + l.rep; }
+    },
+    no_reply: {
+      tone: "light", delayHours: 72, stage: "Cold",
+      subject: function (l) { return "Still worth a look, " + l.firstName + "?"; },
+      body: function (l) { return "Hi " + l.firstName + ",\n\nI know inboxes get busy. If the " + l.product + " isn't a priority for " + l.company + " right now, no problem - just say so and I'll stop here. If it is, one line back is enough to pick it up.\n\nBest,\n" + l.rep; }
+    }
+  };
+
+  window.sampleLogic = function (input) {
+    var l = input.lead;
+    var touches = Number(input.touchCount) || 0;
+    var b = input.behavior;
+    var empty = { tone: null, sendAt: null, subject: null, body: null };
+
+    if (b === "replied") {
+      return Object.assign({ action: "handoff_to_rep" }, empty, {
+        crm: { contact: l.email, stage: "Sales qualified", activity: "Reply received - sequence stopped, task created for " + l.rep }
+      });
+    }
+    if (b === "no_reply" && touches >= 4) {
+      return Object.assign({ action: "stop_sequence" }, empty, {
+        crm: { contact: l.email, stage: "Nurture (paused)", activity: "Sequence stopped after " + touches + " emails with no reply" }
+      });
+    }
+    var p = PLAYBOOK[b];
+    if (!p) {
+      return Object.assign({ action: "no_action" }, empty, { crm: null });
+    }
+    var sendAt = scheduleSend(input.lastActivity, p.delayHours);
+    return {
+      action: "send_email",
+      tone: p.tone,
+      sendAt: sendAt,
+      subject: p.subject(l),
+      body: p.body(l),
+      crm: { contact: l.email, stage: p.stage, activity: "Follow-up email " + (touches + 1) + " scheduled for " + sendAt }
+    };
+  };
+
+  var DANA = { firstName: "Dana", company: "Northwind Clinic", email: "dana@example.com", product: "booking assistant", rep: "Alex" };
+  var JORDAN = { firstName: "Jordan", company: "Bluebird Dental", email: "jordan@example.com", product: "booking assistant", rep: "Alex" };
+
+  window.SAMPLE_TESTS = [
+    {
+      input: { lead: DANA, behavior: "opened", touchCount: 1, lastActivity: "2026-12-22T10:30" },
+      expect: {
+        action: "send_email", tone: "helpful", sendAt: "2026-12-23 10:30",
+        subject: "Quick follow-up on our booking assistant",
+        body: "Hi Dana,\n\nI noticed you had a look at my note about our booking assistant. Teams like Northwind Clinic usually start with one question: how much time will this save each week? Happy to send a short example built on your numbers.\n\nBest,\nAlex",
+        crm: { contact: "dana@example.com", stage: "Engaged", activity: "Follow-up email 2 scheduled for 2026-12-23 10:30" }
+      }
+    },
+    {
+      input: { lead: JORDAN, behavior: "clicked", touchCount: 1, lastActivity: "2026-12-22T16:15" },
+      expect: {
+        action: "send_email", tone: "direct", sendAt: "2026-12-23 09:00",
+        subject: "Jordan, want a 15-minute walkthrough?",
+        body: "Hi Jordan,\n\nYou checked out the booking assistant page, so I'll keep this short. Would a 15-minute walkthrough this week help Bluebird Dental decide if it fits? Just reply with a time that works.\n\nBest,\nAlex",
+        crm: { contact: "jordan@example.com", stage: "Hot lead", activity: "Follow-up email 2 scheduled for 2026-12-23 09:00" }
+      }
+    },
+    {
+      input: { lead: DANA, behavior: "no_reply", touchCount: 2, lastActivity: "2026-12-22T07:00" },
+      expect: {
+        action: "send_email", tone: "light", sendAt: "2026-12-25 09:00",
+        subject: "Still worth a look, Dana?",
+        body: "Hi Dana,\n\nI know inboxes get busy. If the booking assistant isn't a priority for Northwind Clinic right now, no problem - just say so and I'll stop here. If it is, one line back is enough to pick it up.\n\nBest,\nAlex",
+        crm: { contact: "dana@example.com", stage: "Cold", activity: "Follow-up email 3 scheduled for 2026-12-25 09:00" }
+      }
+    },
+    {
+      input: { lead: JORDAN, behavior: "no_reply", touchCount: 4, lastActivity: "2026-12-22T11:00" },
+      expect: {
+        action: "stop_sequence", tone: null, sendAt: null, subject: null, body: null,
+        crm: { contact: "jordan@example.com", stage: "Nurture (paused)", activity: "Sequence stopped after 4 emails with no reply" }
+      }
+    },
+    {
+      input: { lead: DANA, behavior: "replied", touchCount: 2, lastActivity: "2026-12-22T11:00" },
+      expect: {
+        action: "handoff_to_rep", tone: null, sendAt: null, subject: null, body: null,
+        crm: { contact: "dana@example.com", stage: "Sales qualified", activity: "Reply received - sequence stopped, task created for Alex" }
+      }
+    }
+  ];
+
+  var behavior = "opened";
+  var ACTION_LABEL = { send_email: "Send follow-up email", stop_sequence: "Stop the sequence", handoff_to_rep: "Hand off to sales rep", no_action: "No action" };
+
+  function esc(s) { return String(s).replace(/[&<>"]/g, function (c) { return { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]; }); }
+
+  function run() {
+    var v = function (id) { return document.getElementById(id).value.trim(); };
+    var input = {
+      lead: { firstName: v("firstName") || "there", company: v("company") || "your team", email: v("email"), product: v("product") || "product", rep: v("rep") || "the team" },
+      behavior: behavior,
+      touchCount: Number(v("touchCount")) || 0,
+      lastActivity: v("lastActivity")
+    };
+    var r = window.sampleLogic(input);
+    var html = '<span class="pill">' + esc(ACTION_LABEL[r.action]) + '</span>';
+    if (r.tone) html += '<span class="pill">Tone: ' + esc(r.tone) + '</span>';
+    if (r.action === "send_email") {
+      html += '<p class="meta">Sends at <strong>' + esc(r.sendAt || "(set a valid time)") + '</strong> (inside 09:00-17:00 sending hours)</p>';
+      html += '<div class="email"><div class="subj">Subject: ' + esc(r.subject) + '</div><pre>' + esc(r.body) + '</pre></div>';
+    } else {
+      html += '<p class="meta">No email is sent.</p>';
+    }
+    if (r.crm) {
+      html += '<div class="log">CRM log record\n' + esc(JSON.stringify(r.crm, null, 2)) + '</div>';
+    }
+    document.getElementById("result").innerHTML = html;
+  }
+
+  document.getElementById("behaviors").addEventListener("click", function (e) {
+    var b = e.target.getAttribute("data-b");
+    if (!b) return;
+    behavior = b;
+    var btns = this.querySelectorAll("button");
+    for (var i = 0; i < btns.length; i++) btns[i].classList.toggle("on", btns[i] === e.target);
+    run();
+  });
+  document.getElementById("run").addEventListener("click", run);
+  run();
+})();
+</script>
+<!-- factory-selftest --><script>/* factory-selftest: runs the sample's own checks in the browser. The checker reads #selftest. */
+(function () {
+  var errors = [];
+  window.addEventListener('error', function (e) { errors.push(String(e.message || e)); });
+  function eq(a, b) { return JSON.stringify(a) === JSON.stringify(b); }
+  window.addEventListener('load', async function () {
+    var box = document.createElement('div');
+    box.id = 'selftest';
+    var tests = window.SAMPLE_TESTS || [], fn = window.sampleLogic, pass = 0, notes = [];
+    if (typeof fn !== 'function' || !tests.length) {
+      box.dataset.result = 'fail';
+      box.textContent = 'Self-test: the page has no sampleLogic or SAMPLE_TESTS';
+    } else {
+      for (var i = 0; i < tests.length; i++) {
+        var t = tests[i];
+        try {
+          var got = await fn(t.input);
+          if (eq(got, t.expect)) pass++;
+          else notes.push('check ' + (i + 1) + ': expected ' + JSON.stringify(t.expect) + ', got ' + JSON.stringify(got));
+        } catch (e) { notes.push('check ' + (i + 1) + ' threw: ' + e.message); }
+      }
+      box.dataset.result = (pass === tests.length && !errors.length) ? 'pass' : 'fail';
+      box.textContent = 'Self-test: ' + pass + ' of ' + tests.length + ' checks passed on the sample data'
+        + (notes.length ? ' (' + notes.join('; ') + ')' : '') + (errors.length ? ' Page errors: ' + errors.join('; ') : '');
+    }
+    box.style.cssText = 'font:12px/1.4 system-ui,sans-serif;color:#667;max-width:760px;margin:32px auto 16px;padding:10px 14px;border-top:1px solid #e3e3ea';
+    document.body.appendChild(box);
+  });
+})();
+</script></body>
+</html>
