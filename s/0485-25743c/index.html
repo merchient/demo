@@ -1,0 +1,328 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Limpiar y ordenar datos de formularios y PDF</title>
+<style>
+  :root { --accent: #2f6f5e; --ink: #1f2a2e; --muted: #5d6b70; --line: #dfe5e7; --bg: #f7f9f9; }
+  * { box-sizing: border-box; }
+  body { margin: 0; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif; color: var(--ink); background: var(--bg); line-height: 1.55; }
+  main { max-width: 760px; margin: 0 auto; padding: 40px 20px 24px; }
+  h1 { font-size: 1.6rem; line-height: 1.25; margin: 0 0 8px; }
+  .lede { color: var(--muted); margin: 0 0 28px; }
+  h2 { font-size: 1.1rem; margin: 32px 0 10px; }
+  label { font-weight: 600; display: block; margin-bottom: 6px; }
+  .hint { color: var(--muted); font-size: .9rem; margin: 0 0 8px; }
+  textarea { width: 100%; min-height: 300px; padding: 12px; border: 1px solid var(--line); border-radius: 8px; font: 14px/1.5 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; background: #fff; color: var(--ink); }
+  button { margin-top: 12px; background: var(--accent); color: #fff; border: 0; border-radius: 8px; padding: 10px 20px; font-size: 1rem; cursor: pointer; }
+  button:hover { filter: brightness(1.08); }
+  .panel { background: #fff; border: 1px solid var(--line); border-radius: 10px; padding: 16px; margin-top: 20px; }
+  .stats { color: var(--muted); font-size: .9rem; margin-bottom: 10px; }
+  .scroll { overflow-x: auto; }
+  table { border-collapse: collapse; width: 100%; font-size: .9rem; }
+  th, td { text-align: left; padding: 8px 10px; border-bottom: 1px solid var(--line); vertical-align: top; white-space: nowrap; }
+  th { background: #eef4f2; color: var(--accent); }
+  td.notes { white-space: normal; min-width: 200px; color: #8a4b12; }
+  td.empty { color: #b0b8bb; }
+  pre { background: #f2f5f5; border-radius: 8px; padding: 12px; overflow-x: auto; font-size: 13px; margin: 8px 0 0; }
+  ol { padding-left: 20px; }
+  ol li { margin-bottom: 6px; }
+  footer { max-width: 760px; margin: 0 auto; padding: 24px 20px 40px; color: var(--muted); font-size: .9rem; border-top: 1px solid var(--line); }
+</style>
+</head>
+<body>
+<main>
+  <h1>Limpiar y organizar datos de formularios, documentos y PDF en una tabla consistente</h1>
+  <p class="lede">A working sample on made-up data. The real build connects to your form exports, documents/PDF files and Excel.</p>
+
+  <label for="src">Texto desordenado (pegado de formularios o PDF)</label>
+  <p class="hint">Un registro por bloque; separe bloques con una línea vacía o con <code>---</code>. Etiquetas, fechas e importes pueden venir en cualquier formato.</p>
+  <textarea id="src"></textarea>
+  <button id="run" type="button">Limpiar y ordenar</button>
+
+  <div class="panel" id="out">
+    <div class="stats" id="stats"></div>
+    <div class="scroll"><table id="tbl"></table></div>
+    <h2 style="margin-top:20px">Exportación CSV</h2>
+    <pre id="csv"></pre>
+  </div>
+
+  <h2>Qué hace la regla</h2>
+  <ol>
+    <li>Reconoce etiquetas distintas para el mismo campo (p. ej. <em>Correo electrónico</em>, <em>E-mail</em>, <em>mail</em> → Email).</li>
+    <li>Estandariza: nombres en formato “Nombre Apellido”, emails en minúsculas, fechas a AAAA-MM-DD, importes a 0000.00 (acepta 1.250,50 y 1,250.50).</li>
+    <li>Consolida registros repetidos de varias fuentes (mismo email o mismo nombre) en una sola fila.</li>
+    <li>Ordena siempre las columnas igual y anota en “Avisos” lo que falta o no se pudo leer.</li>
+  </ol>
+
+  <h2>How the real build works</h2>
+  <ol>
+    <li>Collect the source files: form exports (CSV/Excel), Word documents and PDFs.</li>
+    <li>Extract the text from each PDF/document and split it into records.</li>
+    <li>Apply the field map and cleaning rules shown above, agreed with you column by column.</li>
+    <li>Merge duplicates across sources and flag gaps or conflicts for review.</li>
+    <li>Deliver one organized Excel workbook / database table with standardized, correctly ordered columns.</li>
+  </ol>
+</main>
+<footer>Sample by Merchient</footer>
+
+<script>
+(function () {
+  var FIELDS = ["nombre", "email", "fecha", "ciudad", "importe"];
+  var LABELS = { nombre: "Nombre", email: "Email", fecha: "Fecha", ciudad: "Ciudad", importe: "Importe" };
+  var ALIAS_LIST = {
+    nombre: ["nombre", "name", "nombre completo", "full name", "cliente", "apellidos y nombre"],
+    email: ["email", "e mail", "correo", "correo electronico", "mail"],
+    fecha: ["fecha", "date", "fecha de registro", "fecha alta"],
+    ciudad: ["ciudad", "city", "localidad", "municipio"],
+    importe: ["importe", "monto", "amount", "total", "pago"]
+  };
+  var ALIAS = {};
+  Object.keys(ALIAS_LIST).forEach(function (f) { ALIAS_LIST[f].forEach(function (a) { ALIAS[a] = f; }); });
+  var MONTHS = { ene: 1, jan: 1, feb: 2, mar: 3, abr: 4, apr: 4, may: 5, jun: 6, jul: 7, ago: 8, aug: 8, sep: 9, set: 9, oct: 10, nov: 11, dic: 12, dec: 12 };
+
+  function norm(s) {
+    return String(s).normalize("NFD").replace(/[̀-ͯ]/g, "").toLowerCase()
+      .replace(/[^a-z0-9 ]/g, " ").replace(/\s+/g, " ").trim();
+  }
+  function titleCase(s) {
+    return s.replace(/\s+/g, " ").trim().toLowerCase().split(" ")
+      .map(function (w) { return w ? w.charAt(0).toUpperCase() + w.slice(1) : w; }).join(" ");
+  }
+  function cleanName(s) {
+    if (s.indexOf(",") !== -1) {
+      var p = s.split(",").map(function (x) { return x.trim(); }).filter(Boolean);
+      if (p.length === 2) s = p[1] + " " + p[0];
+    }
+    return titleCase(s);
+  }
+  function cleanEmail(s) {
+    var v = s.trim().toLowerCase().replace(/^mailto:/, "").replace(/\s+/g, "");
+    return { v: v, ok: /^[^@\s]+@[^@\s]+\.[a-z]{2,}$/.test(v) };
+  }
+  function pad(n) { return String(n).padStart(2, "0"); }
+  function parseDate(raw) {
+    var s = raw.trim().toLowerCase(), m, y, mo, d;
+    if ((m = s.match(/^(\d{4})[-\/.](\d{1,2})[-\/.](\d{1,2})$/))) { y = +m[1]; mo = +m[2]; d = +m[3]; }
+    else if ((m = s.match(/^(\d{1,2})[-\/.](\d{1,2})[-\/.](\d{2,4})$/))) { d = +m[1]; mo = +m[2]; y = +m[3]; }
+    else if ((m = s.match(/^(\d{1,2})\s+(?:de\s+)?([a-záéíóú]+)\.?\s+(?:de\s+|del\s+)?(\d{4})$/))) {
+      d = +m[1]; mo = MONTHS[norm(m[2]).slice(0, 3)]; y = +m[3];
+    } else return null;
+    if (!mo) return null;
+    if (y < 100) y += 2000;
+    var dt = new Date(Date.UTC(y, mo - 1, d));
+    if (dt.getUTCFullYear() !== y || dt.getUTCMonth() !== mo - 1 || dt.getUTCDate() !== d) return null;
+    return y + "-" + pad(mo) + "-" + pad(d);
+  }
+  function parseAmount(raw) {
+    var s = raw.replace(/[^\d.,-]/g, "");
+    if (!/\d/.test(s)) return null;
+    var hasDot = s.indexOf(".") !== -1, hasComma = s.indexOf(",") !== -1;
+    if (hasDot && hasComma) {
+      var dec = s.lastIndexOf(".") > s.lastIndexOf(",") ? "." : ",";
+      var th = dec === "." ? "," : ".";
+      s = s.split(th).join("").replace(dec, ".");
+    } else if (hasComma) {
+      s = /^-?\d{1,3}(,\d{3})+$/.test(s) ? s.replace(/,/g, "") : s.replace(",", ".");
+    } else if (hasDot) {
+      if (/^-?\d{1,3}(\.\d{3})+$/.test(s)) s = s.replace(/\./g, "");
+    }
+    var n = parseFloat(s);
+    if (isNaN(n)) return null;
+    return n.toFixed(2);
+  }
+
+  function parseRecord(lines) {
+    var rec = { v: { nombre: "", email: "", fecha: "", ciudad: "", importe: "" }, seen: {}, notes: [], emailOk: false };
+    function set(field, raw) {
+      rec.seen[field] = true;
+      if (field === "nombre") rec.v.nombre = cleanName(raw);
+      else if (field === "email") {
+        var e = cleanEmail(raw);
+        rec.v.email = e.v; rec.emailOk = e.ok;
+        if (!e.ok) rec.notes.push("email no válido: " + e.v);
+      } else if (field === "fecha") {
+        var d = parseDate(raw);
+        if (d) rec.v.fecha = d; else rec.notes.push("fecha no reconocida: " + raw);
+      } else if (field === "ciudad") rec.v.ciudad = titleCase(raw);
+      else if (field === "importe") {
+        var a = parseAmount(raw);
+        if (a !== null) rec.v.importe = a; else rec.notes.push("importe no reconocido: " + raw);
+      }
+    }
+    lines.forEach(function (line) {
+      var m = line.match(/^\s*([^:=]+?)\s*[:=]\s*(.*)$/);
+      if (m) {
+        var field = ALIAS[norm(m[1])], raw = m[2].trim();
+        if (!field) { rec.notes.push("campo ignorado: " + m[1].trim()); return; }
+        if (raw === "") return;
+        set(field, raw);
+      } else {
+        var em = line.match(/[^\s@<>()]+@[^\s@<>()]+/);
+        if (em) set("email", em[0]);
+        else rec.notes.push('línea sin etiqueta: "' + line.trim() + '"');
+      }
+    });
+    return rec;
+  }
+
+  window.sampleLogic = function (input) {
+    var text = String((input && input.text) || "");
+    var blocks = [], cur = [];
+    text.split(/\r?\n/).forEach(function (line) {
+      var t = line.trim();
+      if (t === "" || /^-{3,}$/.test(t)) { if (cur.length) { blocks.push(cur); cur = []; } }
+      else cur.push(line);
+    });
+    if (cur.length) blocks.push(cur);
+
+    var recs = blocks.map(parseRecord);
+    var groups = [], index = {};
+    recs.forEach(function (rec) {
+      var key = rec.emailOk && rec.v.email ? "e:" + rec.v.email : (rec.v.nombre ? "n:" + rec.v.nombre.toLowerCase() : null);
+      if (key && index[key] !== undefined) {
+        var g = groups[index[key]];
+        g.count++;
+        rec.notes.forEach(function (n) { g.notes.push(n); });
+        FIELDS.forEach(function (f) {
+          if (rec.seen[f]) g.seen[f] = true;
+          var val = rec.v[f];
+          if (!val) return;
+          if (!g.v[f]) g.v[f] = val;
+          else if (g.v[f] !== val) g.notes.push(LABELS[f] + " distinto en otra fuente: " + val);
+        });
+      } else {
+        var ng = { v: Object.assign({}, rec.v), seen: Object.assign({}, rec.seen), notes: rec.notes.slice(), count: 1 };
+        groups.push(ng);
+        if (key) index[key] = groups.length - 1;
+      }
+    });
+
+    var rows = groups.map(function (g, i) {
+      var notes = g.notes.slice();
+      if (g.count > 1) notes.push("unido de " + g.count + " fuentes");
+      FIELDS.forEach(function (f) { if (!g.seen[f]) notes.push("falta " + LABELS[f]); });
+      return [i + 1].concat(FIELDS.map(function (f) { return g.v[f]; })).concat([notes.join("; ")]);
+    });
+
+    return {
+      columns: ["#", "Nombre", "Email", "Fecha", "Ciudad", "Importe", "Avisos"],
+      rows: rows,
+      summary: { records_in: blocks.length, rows_out: rows.length }
+    };
+  };
+
+  var COLS = ["#", "Nombre", "Email", "Fecha", "Ciudad", "Importe", "Avisos"];
+  window.SAMPLE_TESTS = [
+    {
+      input: { text: "Nombre: GARCÍA, ana\nCorreo electrónico: Ana.Garcia@Example.com \nFecha: 05/03/2026\nCiudad:  madrid\nImporte: 1.250,50 €" },
+      expect: { columns: COLS, rows: [[1, "Ana García", "ana.garcia@example.com", "2026-03-05", "Madrid", "1250.50", ""]], summary: { records_in: 1, rows_out: 1 } }
+    },
+    {
+      input: { text: "name = luis  pérez\nemail: luis@example.com\ndate: 2026/1/9\n\nCliente: Luis Pérez\nE-mail: LUIS@example.com\nMonto: $ 89,9\nCiudad: Sevilla" },
+      expect: { columns: COLS, rows: [[1, "Luis Pérez", "luis@example.com", "2026-01-09", "Sevilla", "89.90", "unido de 2 fuentes"]], summary: { records_in: 2, rows_out: 1 } }
+    },
+    {
+      input: { text: "Nombre: marta ruiz\nmarta.ruiz@example.com\nFecha: 31/02/2026\nTotal: USD 2,000\nComentario: urgente" },
+      expect: { columns: COLS, rows: [[1, "Marta Ruiz", "marta.ruiz@example.com", "", "", "2000.00", "fecha no reconocida: 31/02/2026; campo ignorado: Comentario; falta Ciudad"]], summary: { records_in: 1, rows_out: 1 } }
+    },
+    {
+      input: { text: "Nombre: Northwind Clinic\nFecha: 7 de abril de 2026\nCiudad: valencia\nImporte: 1,234.5\n---\nnombre: Lead B\ncorreo: lead.b@example\nimporte: 300" },
+      expect: { columns: COLS, rows: [
+        [1, "Northwind Clinic", "", "2026-04-07", "Valencia", "1234.50", "falta Email"],
+        [2, "Lead B", "lead.b@example", "", "", "300.00", "email no válido: lead.b@example; falta Fecha; falta Ciudad"]
+      ], summary: { records_in: 2, rows_out: 2 } }
+    },
+    {
+      input: { text: "   \n\n" },
+      expect: { columns: COLS, rows: [], summary: { records_in: 0, rows_out: 0 } }
+    }
+  ];
+
+  var SAMPLE = [
+    "Nombre: GARCÍA, ana",
+    "Correo electrónico: Ana.Garcia@Example.com",
+    "Fecha: 05/03/2026",
+    "Ciudad:  madrid",
+    "Importe: 1.250,50 €",
+    "",
+    "name = luis  pérez",
+    "email: luis@example.com",
+    "date: 2026/1/9",
+    "",
+    "Cliente: Luis Pérez",
+    "E-mail: LUIS@example.com",
+    "Monto: $ 89,9",
+    "Ciudad: sevilla",
+    "---",
+    "Nombre: Northwind Clinic",
+    "Fecha: 7 de abril de 2026",
+    "Localidad: VALENCIA",
+    "Total: 1,234.5",
+    "Comentario: enviado por PDF",
+    "---",
+    "Apellidos y nombre: ruiz, marta",
+    "marta.ruiz@example.com",
+    "Fecha de registro: 31/02/2026",
+    "Pago: USD 2,000"
+  ].join("\n");
+
+  function esc(s) { return String(s).replace(/[&<>"]/g, function (c) { return { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]; }); }
+  function csvCell(v) { v = String(v); return /[",;\n]/.test(v) ? '"' + v.replace(/"/g, '""') + '"' : v; }
+
+  function render() {
+    var out = window.sampleLogic({ text: document.getElementById("src").value });
+    document.getElementById("stats").textContent =
+      out.summary.records_in + " bloques leídos → " + out.summary.rows_out + " filas limpias";
+    var html = "<thead><tr>" + out.columns.map(function (c) { return "<th>" + esc(c) + "</th>"; }).join("") + "</tr></thead><tbody>";
+    if (!out.rows.length) html += '<tr><td colspan="7" class="empty">Sin registros.</td></tr>';
+    out.rows.forEach(function (r) {
+      html += "<tr>" + r.map(function (v, i) {
+        var cls = i === r.length - 1 ? "notes" : (v === "" ? "empty" : "");
+        return '<td class="' + cls + '">' + (v === "" && i !== r.length - 1 ? "—" : esc(v)) + "</td>";
+      }).join("") + "</tr>";
+    });
+    document.getElementById("tbl").innerHTML = html + "</tbody>";
+    document.getElementById("csv").textContent = [out.columns].concat(out.rows)
+      .map(function (r) { return r.map(csvCell).join(","); }).join("\n");
+  }
+
+  document.addEventListener("DOMContentLoaded", function () {
+    document.getElementById("src").value = SAMPLE;
+    document.getElementById("run").addEventListener("click", render);
+    render();
+  });
+})();
+</script>
+<!-- factory-selftest --><script>/* factory-selftest: runs the sample's own checks in the browser. The checker reads #selftest. */
+(function () {
+  var errors = [];
+  window.addEventListener('error', function (e) { errors.push(String(e.message || e)); });
+  function eq(a, b) { return JSON.stringify(a) === JSON.stringify(b); }
+  window.addEventListener('load', async function () {
+    var box = document.createElement('div');
+    box.id = 'selftest';
+    var tests = window.SAMPLE_TESTS || [], fn = window.sampleLogic, pass = 0, notes = [];
+    if (typeof fn !== 'function' || !tests.length) {
+      box.dataset.result = 'fail';
+      box.textContent = 'Self-test: the page has no sampleLogic or SAMPLE_TESTS';
+    } else {
+      for (var i = 0; i < tests.length; i++) {
+        var t = tests[i];
+        try {
+          var got = await fn(t.input);
+          if (eq(got, t.expect)) pass++;
+          else notes.push('check ' + (i + 1) + ': expected ' + JSON.stringify(t.expect) + ', got ' + JSON.stringify(got));
+        } catch (e) { notes.push('check ' + (i + 1) + ' threw: ' + e.message); }
+      }
+      box.dataset.result = (pass === tests.length && !errors.length) ? 'pass' : 'fail';
+      box.textContent = 'Self-test: ' + pass + ' of ' + tests.length + ' checks passed on the sample data'
+        + (notes.length ? ' (' + notes.join('; ') + ')' : '') + (errors.length ? ' Page errors: ' + errors.join('; ') : '');
+    }
+    box.style.cssText = 'font:12px/1.4 system-ui,sans-serif;color:#667;max-width:760px;margin:32px auto 16px;padding:10px 14px;border-top:1px solid #e3e3ea';
+    document.body.appendChild(box);
+  });
+})();
+</script></body>
+</html>
