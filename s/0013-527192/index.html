@@ -1,0 +1,219 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Google review request after a paid QuickBooks invoice</title>
+<style>
+  :root { --accent: #2f7d5b; --ink: #1f2a2e; --muted: #5d6b70; --line: #dde3e5; --bg: #f7f9f9; }
+  * { box-sizing: border-box; }
+  body { margin: 0; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif; color: var(--ink); background: var(--bg); line-height: 1.55; }
+  main { max-width: 760px; margin: 0 auto; padding: 32px 20px 48px; }
+  h1 { font-size: 1.6rem; margin: 0 0 6px; }
+  .sub { color: var(--muted); margin: 0 0 28px; }
+  h2 { font-size: 1.1rem; margin: 32px 0 12px; }
+  .card { background: #fff; border: 1px solid var(--line); border-radius: 10px; padding: 20px; }
+  label { display: block; font-size: .85rem; color: var(--muted); margin: 12px 0 4px; }
+  input, select { width: 100%; padding: 9px 10px; border: 1px solid var(--line); border-radius: 6px; font: inherit; background: #fff; }
+  .row { display: grid; grid-template-columns: 1fr 1fr; gap: 0 14px; }
+  @media (max-width: 560px) { .row { grid-template-columns: 1fr; } }
+  button { margin-top: 18px; background: var(--accent); color: #fff; border: 0; border-radius: 6px; padding: 10px 22px; font: inherit; font-weight: 600; cursor: pointer; }
+  button:hover { filter: brightness(1.08); }
+  .status { display: inline-block; padding: 3px 10px; border-radius: 999px; font-size: .8rem; font-weight: 600; }
+  .send { background: #e2f3ea; color: var(--accent); }
+  .skip { background: #fbeaea; color: #a33a3a; }
+  .meta { font-size: .9rem; color: var(--muted); margin: 10px 0; }
+  .meta b { color: var(--ink); font-weight: 600; }
+  pre { white-space: pre-wrap; word-break: break-word; background: var(--bg); border: 1px solid var(--line); border-radius: 6px; padding: 14px; font-family: inherit; margin: 8px 0 0; }
+  ol { padding-left: 20px; } ol li { margin-bottom: 6px; }
+  footer { margin-top: 40px; color: var(--muted); font-size: .85rem; text-align: center; }
+</style>
+</head>
+<body>
+<main>
+  <h1>Send customers a Google Review link once their QuickBooks invoice is paid</h1>
+  <p class="sub">A working sample on made-up data. The real build connects to QuickBooks Online, Make and your email (Gmail or Outlook).</p>
+
+  <div class="card">
+    <label for="pick">Pick a made-up QuickBooks invoice</label>
+    <select id="pick"></select>
+
+    <div class="row">
+      <div><label for="num">Invoice #</label><input id="num"></div>
+      <div><label for="cust">Customer name</label><input id="cust"></div>
+      <div><label for="email">Customer email</label><input id="email"></div>
+      <div><label for="paid">Payment date</label><input id="paid" type="date"></div>
+      <div><label for="total">Invoice total ($)</label><input id="total" type="number" step="0.01"></div>
+      <div><label for="bal">Balance still open ($)</label><input id="bal" type="number" step="0.01"></div>
+    </div>
+
+    <label for="biz">Your business name</label><input id="biz">
+    <label for="link">Your Google review link</label><input id="link">
+    <div class="row">
+      <div><label for="delay">Send how many days after payment</label><input id="delay" type="number" min="0"></div>
+      <div><label for="asked">Already asked (emails, comma separated)</label><input id="asked"></div>
+    </div>
+
+    <button id="run">Run</button>
+  </div>
+
+  <h2>What the automation would do</h2>
+  <div class="card" id="out">Press Run.</div>
+
+  <h2>How the real build works</h2>
+  <ol>
+    <li>A Make scenario watches QuickBooks Online for new payments (webhook or "Watch Payments" module).</li>
+    <li>It looks up the linked invoice and customer, and only continues when the invoice balance is $0.</li>
+    <li>It checks a small log (Google Sheet or Make data store) so a customer is never asked twice.</li>
+    <li>After your chosen delay, it sends the review email from your Gmail or Outlook with your Google review link.</li>
+    <li>It writes the send to the log so you can see who was asked and when.</li>
+  </ol>
+
+  <footer>Sample by Merchient</footer>
+</main>
+
+<script>
+window.sampleLogic = function (input) {
+  var inv = input.invoice || {};
+  var biz = input.business || {};
+  var asked = (input.alreadyAsked || []).map(function (e) { return String(e).trim().toLowerCase(); });
+  var balance = Number(inv.balance) || 0;
+  if (balance > 0) {
+    return { action: "skip", invoice: inv.number, reason: "Invoice not fully paid: $" + balance.toFixed(2) + " still open" };
+  }
+  var email = String(inv.email || "").trim();
+  if (!email) {
+    return { action: "skip", invoice: inv.number, reason: "No customer email on the invoice" };
+  }
+  if (asked.indexOf(email.toLowerCase()) !== -1) {
+    return { action: "skip", invoice: inv.number, reason: "Customer was already asked for a review" };
+  }
+  var p = String(inv.paidDate).split("-").map(Number);
+  var d = new Date(Date.UTC(p[0], p[1] - 1, p[2] + (Number(input.delayDays) || 0)));
+  var sendAt = d.toISOString().slice(0, 10);
+  var first = String(inv.customer || "there").trim().split(/\s+/)[0] || "there";
+  var total = (Number(inv.total) || 0).toFixed(2);
+  return {
+    action: "send",
+    invoice: inv.number,
+    to: email,
+    sendAt: sendAt,
+    subject: "Thanks for your payment, " + first + "!",
+    body: "Hi " + first + ",\n\nThanks for paying invoice #" + inv.number + " for $" + total +
+      ". We appreciate your business at " + biz.name + ".\n\n" +
+      "If you have a minute, would you leave us a Google review? It helps other customers find us:\n" +
+      biz.reviewLink + "\n\nThank you,\n" + biz.name
+  };
+};
+
+window.SAMPLE_TESTS = [
+  {
+    input: { invoice: { number: "1042", customer: "Sam Carter", email: "sam@example.com", total: 450, balance: 0, paidDate: "2026-12-18" },
+             business: { name: "Northwind Plumbing", reviewLink: "https://g.page/r/EXAMPLE123/review" }, delayDays: 1, alreadyAsked: [] },
+    expect: { action: "send", invoice: "1042", to: "sam@example.com", sendAt: "2026-12-19",
+              subject: "Thanks for your payment, Sam!",
+              body: "Hi Sam,\n\nThanks for paying invoice #1042 for $450.00. We appreciate your business at Northwind Plumbing.\n\nIf you have a minute, would you leave us a Google review? It helps other customers find us:\nhttps://g.page/r/EXAMPLE123/review\n\nThank you,\nNorthwind Plumbing" }
+  },
+  {
+    input: { invoice: { number: "1043", customer: "Lee Park", email: "lee@example.com", total: 300, balance: 120.5, paidDate: "2026-12-18" },
+             business: { name: "Northwind Plumbing", reviewLink: "https://g.page/r/EXAMPLE123/review" }, delayDays: 1, alreadyAsked: [] },
+    expect: { action: "skip", invoice: "1043", reason: "Invoice not fully paid: $120.50 still open" }
+  },
+  {
+    input: { invoice: { number: "1044", customer: "Rita Gomez", email: "", total: 95, balance: 0, paidDate: "2026-12-18" },
+             business: { name: "Northwind Plumbing", reviewLink: "https://g.page/r/EXAMPLE123/review" }, delayDays: 1, alreadyAsked: [] },
+    expect: { action: "skip", invoice: "1044", reason: "No customer email on the invoice" }
+  },
+  {
+    input: { invoice: { number: "1045", customer: "Jo Banks", email: "jo@example.com", total: 210, balance: 0, paidDate: "2026-12-18" },
+             business: { name: "Northwind Plumbing", reviewLink: "https://g.page/r/EXAMPLE123/review" }, delayDays: 1, alreadyAsked: ["JO@example.com"] },
+    expect: { action: "skip", invoice: "1045", reason: "Customer was already asked for a review" }
+  },
+  {
+    input: { invoice: { number: "1046", customer: "Chris Vale", email: "chris@example.com", total: 1280.4, balance: 0, paidDate: "2026-12-31" },
+             business: { name: "Northwind Plumbing", reviewLink: "https://g.page/r/EXAMPLE123/review" }, delayDays: 2, alreadyAsked: [] },
+    expect: { action: "send", invoice: "1046", to: "chris@example.com", sendAt: "2027-01-02",
+              subject: "Thanks for your payment, Chris!",
+              body: "Hi Chris,\n\nThanks for paying invoice #1046 for $1280.40. We appreciate your business at Northwind Plumbing.\n\nIf you have a minute, would you leave us a Google review? It helps other customers find us:\nhttps://g.page/r/EXAMPLE123/review\n\nThank you,\nNorthwind Plumbing" }
+  }
+];
+
+(function () {
+  var invoices = [
+    { number: "1042", customer: "Sam Carter", email: "sam@example.com", total: 450, balance: 0, paidDate: "2026-12-18", label: "#1042 Sam Carter: paid in full" },
+    { number: "1043", customer: "Lee Park", email: "lee@example.com", total: 300, balance: 120.5, paidDate: "2026-12-18", label: "#1043 Lee Park: partial payment" },
+    { number: "1044", customer: "Rita Gomez", email: "", total: 95, balance: 0, paidDate: "2026-12-18", label: "#1044 Rita Gomez: paid, no email" },
+    { number: "1045", customer: "Jo Banks", email: "jo@example.com", total: 210, balance: 0, paidDate: "2026-12-18", label: "#1045 Jo Banks: paid, already asked" }
+  ];
+  var $ = function (id) { return document.getElementById(id); };
+  var pick = $("pick");
+  invoices.forEach(function (inv, i) {
+    var o = document.createElement("option"); o.value = i; o.textContent = inv.label; pick.appendChild(o);
+  });
+  $("biz").value = "Northwind Plumbing";
+  $("link").value = "https://g.page/r/EXAMPLE123/review";
+  $("delay").value = 1;
+  $("asked").value = "jo@example.com";
+
+  function load() {
+    var inv = invoices[pick.value];
+    $("num").value = inv.number; $("cust").value = inv.customer; $("email").value = inv.email;
+    $("paid").value = inv.paidDate; $("total").value = inv.total; $("bal").value = inv.balance;
+    run();
+  }
+  function esc(s) { return String(s).replace(/[&<>"]/g, function (c) { return { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]; }); }
+  function run() {
+    var input = {
+      invoice: { number: $("num").value, customer: $("cust").value, email: $("email").value,
+                 total: Number($("total").value), balance: Number($("bal").value), paidDate: $("paid").value },
+      business: { name: $("biz").value, reviewLink: $("link").value },
+      delayDays: Number($("delay").value),
+      alreadyAsked: $("asked").value.split(",").map(function (s) { return s.trim(); }).filter(Boolean)
+    };
+    var r = window.sampleLogic(input);
+    var out = $("out");
+    if (r.action === "skip") {
+      out.innerHTML = '<span class="status skip">No email sent</span>' +
+        '<p class="meta">Invoice <b>#' + esc(r.invoice) + '</b>: ' + esc(r.reason) + '.</p>';
+    } else {
+      out.innerHTML = '<span class="status send">Review request scheduled</span>' +
+        '<p class="meta">To: <b>' + esc(r.to) + '</b><br>Send on: <b>' + esc(r.sendAt) + '</b><br>Subject: <b>' + esc(r.subject) + '</b></p>' +
+        '<pre>' + esc(r.body) + '</pre>';
+    }
+  }
+  pick.addEventListener("change", load);
+  $("run").addEventListener("click", run);
+  load();
+})();
+</script>
+<!-- factory-selftest --><script>/* factory-selftest: runs the sample's own checks in the browser. The checker reads #selftest. */
+(function () {
+  var errors = [];
+  window.addEventListener('error', function (e) { errors.push(String(e.message || e)); });
+  function eq(a, b) { return JSON.stringify(a) === JSON.stringify(b); }
+  window.addEventListener('load', async function () {
+    var box = document.createElement('div');
+    box.id = 'selftest';
+    var tests = window.SAMPLE_TESTS || [], fn = window.sampleLogic, pass = 0, notes = [];
+    if (typeof fn !== 'function' || !tests.length) {
+      box.dataset.result = 'fail';
+      box.textContent = 'Self-test: the page has no sampleLogic or SAMPLE_TESTS';
+    } else {
+      for (var i = 0; i < tests.length; i++) {
+        var t = tests[i];
+        try {
+          var got = await fn(t.input);
+          if (eq(got, t.expect)) pass++;
+          else notes.push('check ' + (i + 1) + ': expected ' + JSON.stringify(t.expect) + ', got ' + JSON.stringify(got));
+        } catch (e) { notes.push('check ' + (i + 1) + ' threw: ' + e.message); }
+      }
+      box.dataset.result = (pass === tests.length && !errors.length) ? 'pass' : 'fail';
+      box.textContent = 'Self-test: ' + pass + ' of ' + tests.length + ' checks passed on the sample data'
+        + (notes.length ? ' (' + notes.join('; ') + ')' : '') + (errors.length ? ' Page errors: ' + errors.join('; ') : '');
+    }
+    box.style.cssText = 'font:12px/1.4 system-ui,sans-serif;color:#667;max-width:760px;margin:32px auto 16px;padding:10px 14px;border-top:1px solid #e3e3ea';
+    document.body.appendChild(box);
+  });
+})();
+</script></body>
+</html>
