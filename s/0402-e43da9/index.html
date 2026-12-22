@@ -1,0 +1,287 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Cashfree webhook → wallet balance / order status</title>
+<style>
+  :root { --accent: #6b4de6; --ink: #1f2330; --muted: #667085; --line: #e4e7ec; --bg: #f8f9fb; }
+  * { box-sizing: border-box; }
+  body { margin: 0; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif; color: var(--ink); background: var(--bg); line-height: 1.5; }
+  main { max-width: 760px; margin: 0 auto; padding: 32px 20px 48px; }
+  h1 { font-size: 1.6rem; margin: 0 0 6px; }
+  .sub { color: var(--muted); margin: 0 0 28px; }
+  h2 { font-size: 1.1rem; margin: 28px 0 12px; }
+  .card { background: #fff; border: 1px solid var(--line); border-radius: 12px; padding: 20px; margin-bottom: 20px; }
+  .grid { display: grid; grid-template-columns: 1fr 1fr; gap: 14px 18px; }
+  @media (max-width: 560px) { .grid { grid-template-columns: 1fr; } }
+  label { display: block; font-size: .85rem; color: var(--muted); margin-bottom: 4px; }
+  input, select { width: 100%; padding: 9px 10px; border: 1px solid var(--line); border-radius: 8px; font: inherit; background: #fff; }
+  .check { display: flex; align-items: center; gap: 8px; margin-top: 4px; }
+  .check input { width: auto; }
+  button { background: var(--accent); color: #fff; border: 0; border-radius: 8px; padding: 10px 20px; font: inherit; font-weight: 600; cursor: pointer; margin-top: 16px; }
+  button.ghost { background: transparent; color: var(--accent); border: 1px solid var(--accent); margin-left: 8px; }
+  .kv { display: grid; grid-template-columns: 160px 1fr; gap: 6px 12px; }
+  .kv div:nth-child(odd) { color: var(--muted); }
+  .pill { display: inline-block; padding: 2px 10px; border-radius: 999px; font-size: .85rem; font-weight: 600; background: #eef0ff; color: var(--accent); }
+  .note { margin-top: 12px; padding: 10px 12px; background: var(--bg); border-left: 3px solid var(--accent); border-radius: 4px; }
+  table { width: 100%; border-collapse: collapse; font-size: .88rem; }
+  th, td { text-align: left; padding: 8px 6px; border-bottom: 1px solid var(--line); }
+  th { color: var(--muted); font-weight: 600; }
+  .scroll { overflow-x: auto; }
+  pre { background: var(--bg); padding: 12px; border-radius: 8px; overflow-x: auto; font-size: .82rem; }
+  ol li { margin-bottom: 6px; }
+  footer { color: var(--muted); font-size: .85rem; text-align: center; margin-top: 36px; }
+</style>
+</head>
+<body>
+<main>
+  <h1>Cashfree webhook updates the wallet balance or order status</h1>
+  <p class="sub">A working sample on made-up data. The real build connects to your Laravel app, MySQL database and Cashfree (Sandbox and Live).</p>
+
+  <div class="card">
+    <h2 style="margin-top:0">Webhook from Cashfree</h2>
+    <div class="grid">
+      <div><label for="purpose">Payment for</label>
+        <select id="purpose"><option value="wallet_recharge">Wallet recharge</option><option value="order_payment">Order payment</option></select></div>
+      <div><label for="status">payment_status</label>
+        <select id="status"><option>SUCCESS</option><option>FAILED</option><option>PENDING</option><option>USER_DROPPED</option></select></div>
+      <div><label for="amount">payment_amount (₹)</label><input id="amount" type="number" step="0.01" value="500"></div>
+      <div><label for="cfid">cf_payment_id</label><input id="cfid" value="cfp_5001"></div>
+      <div><label for="orderid">order_id</label><input id="orderid" value="WR-1001"></div>
+      <div><label>&nbsp;</label><div class="check"><input id="sig" type="checkbox" checked><label for="sig" style="margin:0;color:var(--ink)">Signature valid (x-webhook-signature)</label></div></div>
+    </div>
+
+    <h2>Current record in your database</h2>
+    <div class="grid">
+      <div><label for="bal">Wallet balance of Customer A (₹)</label><input id="bal" type="number" step="0.01" value="1200"></div>
+      <div><label for="oamt">Order amount (₹)</label><input id="oamt" type="number" step="0.01" value="899"></div>
+      <div><label for="ostatus">Order status</label><input id="ostatus" value="awaiting_payment"></div>
+      <div><label for="processed">Already processed payment IDs (comma separated)</label><input id="processed" value=""></div>
+    </div>
+    <button id="run">Run webhook</button><button id="reset" class="ghost">Reset</button>
+  </div>
+
+  <div class="card" id="out" hidden>
+    <h2 style="margin-top:0">What the system does</h2>
+    <div class="kv" id="kv"></div>
+    <div class="note" id="note"></div>
+    <details style="margin-top:12px"><summary>Raw output</summary><pre id="raw"></pre></details>
+  </div>
+
+  <div class="card">
+    <h2 style="margin-top:0">Transaction history</h2>
+    <div class="scroll"><table>
+      <thead><tr><th>Txn</th><th>Ref</th><th>Type</th><th>Amount</th><th>Gateway</th><th>Ledger</th></tr></thead>
+      <tbody id="hist"><tr><td colspan="6" style="color:var(--muted)">No rows yet. Run a webhook.</td></tr></tbody>
+    </table></div>
+  </div>
+
+  <h2>How the real build works</h2>
+  <ol>
+    <li>Admin panel settings store the Cashfree App ID, Secret Key and Sandbox/Live mode (secret encrypted in MySQL).</li>
+    <li>Wallet recharge and checkout create a Cashfree order from Laravel and save a pending transaction row.</li>
+    <li>A Laravel webhook route verifies the Cashfree signature, then skips any payment ID it has already processed.</li>
+    <li>Inside a database transaction it credits the wallet or updates the order status, and writes the history row.</li>
+    <li>Pending payments are re-checked with the Cashfree Get Order API by a scheduled job until they settle.</li>
+  </ol>
+
+  <footer>Sample by Merchient</footer>
+</main>
+
+<script>
+window.sampleLogic = function (input) {
+  var w = input.webhook || {};
+  var db = input.db || {};
+  var r2 = function (n) { return Math.round(Number(n) * 100) / 100; };
+  var amount = r2(w.payment_amount);
+  var balance = r2(db.wallet_balance);
+  var order = db.order || null;
+  var orderStatus = order ? order.status : null;
+  var processed = db.processed_payment_ids || [];
+  var isWallet = w.purpose === "wallet_recharge";
+  var status = String(w.payment_status || "").toUpperCase();
+
+  function out(http, result, ledger, note) {
+    return {
+      http_status: http,
+      result: result,
+      wallet_balance: balance,
+      order_status: orderStatus,
+      history_row: ledger ? {
+        txn_id: "TXN-" + w.cf_payment_id,
+        ref: w.order_id,
+        type: w.purpose,
+        amount: amount,
+        gateway_status: status,
+        ledger_status: ledger
+      } : null,
+      note: note
+    };
+  }
+
+  if (!input.signature_valid) return out(401, "rejected_bad_signature", null, "Signature check failed. Nothing was changed.");
+  if (processed.indexOf(w.cf_payment_id) !== -1) return out(200, "duplicate_ignored", null, "This payment was already processed. Nothing was changed.");
+
+  var failed = status === "FAILED" || status === "USER_DROPPED";
+
+  if (isWallet) {
+    if (status === "SUCCESS") {
+      balance = r2(balance + amount);
+      return out(200, "wallet_credited", "credited", "Wallet credited with " + amount.toFixed(2) + ".");
+    }
+    if (status === "PENDING") return out(200, "pending", "pending", "Payment pending. Wallet not credited yet; status will be re-checked with Cashfree.");
+    if (failed) return out(200, "payment_failed", "failed", "Payment failed. Wallet not credited.");
+  } else {
+    var due = order ? r2(order.amount) : 0;
+    if (status === "SUCCESS") {
+      if (amount === due) {
+        orderStatus = "paid";
+        return out(200, "order_paid", "success", "Order marked paid.");
+      }
+      orderStatus = "payment_review";
+      return out(200, "amount_mismatch", "flagged", "Paid amount " + amount.toFixed(2) + " does not match order amount " + due.toFixed(2) + ". Order sent for review.");
+    }
+    if (status === "PENDING") {
+      orderStatus = "payment_pending";
+      return out(200, "pending", "pending", "Payment pending. Order held; status will be re-checked with Cashfree.");
+    }
+    if (failed) {
+      orderStatus = "payment_failed";
+      return out(200, "payment_failed", "failed", "Payment failed. Order marked payment_failed.");
+    }
+  }
+  return out(400, "unknown_status", null, "Unknown payment status. Nothing was changed.");
+};
+
+window.SAMPLE_TESTS = [
+  { input: { signature_valid: true,
+      webhook: { order_id: "WR-1001", cf_payment_id: "cfp_5001", payment_status: "SUCCESS", payment_amount: 500, purpose: "wallet_recharge" },
+      db: { wallet_balance: 1200, order: null, processed_payment_ids: [] } },
+    expect: { http_status: 200, result: "wallet_credited", wallet_balance: 1700, order_status: null,
+      history_row: { txn_id: "TXN-cfp_5001", ref: "WR-1001", type: "wallet_recharge", amount: 500, gateway_status: "SUCCESS", ledger_status: "credited" },
+      note: "Wallet credited with 500.00." } },
+  { input: { signature_valid: true,
+      webhook: { order_id: "OR-2001", cf_payment_id: "cfp_5002", payment_status: "FAILED", payment_amount: 899, purpose: "order_payment" },
+      db: { wallet_balance: 1200, order: { amount: 899, status: "awaiting_payment" }, processed_payment_ids: [] } },
+    expect: { http_status: 200, result: "payment_failed", wallet_balance: 1200, order_status: "payment_failed",
+      history_row: { txn_id: "TXN-cfp_5002", ref: "OR-2001", type: "order_payment", amount: 899, gateway_status: "FAILED", ledger_status: "failed" },
+      note: "Payment failed. Order marked payment_failed." } },
+  { input: { signature_valid: true,
+      webhook: { order_id: "OR-2002", cf_payment_id: "cfp_5003", payment_status: "SUCCESS", payment_amount: 850, purpose: "order_payment" },
+      db: { wallet_balance: 1200, order: { amount: 899, status: "awaiting_payment" }, processed_payment_ids: [] } },
+    expect: { http_status: 200, result: "amount_mismatch", wallet_balance: 1200, order_status: "payment_review",
+      history_row: { txn_id: "TXN-cfp_5003", ref: "OR-2002", type: "order_payment", amount: 850, gateway_status: "SUCCESS", ledger_status: "flagged" },
+      note: "Paid amount 850.00 does not match order amount 899.00. Order sent for review." } },
+  { input: { signature_valid: true,
+      webhook: { order_id: "WR-1001", cf_payment_id: "cfp_5001", payment_status: "SUCCESS", payment_amount: 500, purpose: "wallet_recharge" },
+      db: { wallet_balance: 1700, order: null, processed_payment_ids: ["cfp_5001"] } },
+    expect: { http_status: 200, result: "duplicate_ignored", wallet_balance: 1700, order_status: null, history_row: null,
+      note: "This payment was already processed. Nothing was changed." } },
+  { input: { signature_valid: false,
+      webhook: { order_id: "WR-1002", cf_payment_id: "cfp_5004", payment_status: "SUCCESS", payment_amount: 300, purpose: "wallet_recharge" },
+      db: { wallet_balance: 1200, order: null, processed_payment_ids: [] } },
+    expect: { http_status: 401, result: "rejected_bad_signature", wallet_balance: 1200, order_status: null, history_row: null,
+      note: "Signature check failed. Nothing was changed." } },
+  { input: { signature_valid: true,
+      webhook: { order_id: "WR-1003", cf_payment_id: "cfp_5005", payment_status: "PENDING", payment_amount: 250, purpose: "wallet_recharge" },
+      db: { wallet_balance: 1200, order: null, processed_payment_ids: [] } },
+    expect: { http_status: 200, result: "pending", wallet_balance: 1200, order_status: null,
+      history_row: { txn_id: "TXN-cfp_5005", ref: "WR-1003", type: "wallet_recharge", amount: 250, gateway_status: "PENDING", ledger_status: "pending" },
+      note: "Payment pending. Wallet not credited yet; status will be re-checked with Cashfree." } }
+];
+
+(function () {
+  var $ = function (id) { return document.getElementById(id); };
+  var history = [];
+  var nextId = 5001;
+
+  function esc(s) { return String(s).replace(/[&<>"]/g, function (c) { return { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]; }); }
+
+  function renderHistory() {
+    if (!history.length) { $("hist").innerHTML = '<tr><td colspan="6" style="color:var(--muted)">No rows yet. Run a webhook.</td></tr>'; return; }
+    $("hist").innerHTML = history.slice().reverse().map(function (h) {
+      return "<tr><td>" + esc(h.txn_id) + "</td><td>" + esc(h.ref) + "</td><td>" + esc(h.type) + "</td><td>₹" + Number(h.amount).toFixed(2) +
+        "</td><td>" + esc(h.gateway_status) + "</td><td><span class='pill'>" + esc(h.ledger_status) + "</span></td></tr>";
+    }).join("");
+  }
+
+  $("purpose").addEventListener("change", function () {
+    var wallet = $("purpose").value === "wallet_recharge";
+    $("orderid").value = (wallet ? "WR-" : "OR-") + (1000 + (nextId - 5000));
+    $("amount").value = wallet ? "500" : $("oamt").value;
+  });
+
+  $("run").addEventListener("click", function () {
+    var isWallet = $("purpose").value === "wallet_recharge";
+    var processed = $("processed").value.split(",").map(function (s) { return s.trim(); }).filter(Boolean);
+    var input = {
+      signature_valid: $("sig").checked,
+      webhook: { order_id: $("orderid").value.trim(), cf_payment_id: $("cfid").value.trim(), payment_status: $("status").value,
+        payment_amount: Number($("amount").value), purpose: $("purpose").value },
+      db: { wallet_balance: Number($("bal").value), order: isWallet ? null : { amount: Number($("oamt").value), status: $("ostatus").value.trim() },
+        processed_payment_ids: processed }
+    };
+    var res = window.sampleLogic(input);
+    var before = isWallet ? "₹" + Number(input.db.wallet_balance).toFixed(2) : input.db.order.status;
+    var after = isWallet ? "₹" + Number(res.wallet_balance).toFixed(2) : res.order_status;
+    $("kv").innerHTML =
+      "<div>HTTP reply to Cashfree</div><div>" + res.http_status + "</div>" +
+      "<div>Result</div><div><span class='pill'>" + esc(res.result) + "</span></div>" +
+      "<div>" + (isWallet ? "Wallet balance" : "Order status") + "</div><div>" + esc(before) + " → <strong>" + esc(after) + "</strong></div>" +
+      "<div>History row</div><div>" + (res.history_row ? esc(res.history_row.txn_id) + " (" + esc(res.history_row.ledger_status) + ")" : "none written") + "</div>";
+    $("note").textContent = res.note;
+    $("raw").textContent = JSON.stringify(res, null, 2);
+    $("out").hidden = false;
+
+    if (res.history_row) {
+      history.push(res.history_row);
+      renderHistory();
+      if (res.result !== "pending") { processed.push(input.webhook.cf_payment_id); $("processed").value = processed.join(", "); }
+      $("bal").value = res.wallet_balance;
+      if (!isWallet) $("ostatus").value = res.order_status;
+      nextId++;
+      $("cfid").value = "cfp_" + nextId;
+    }
+  });
+
+  $("reset").addEventListener("click", function () {
+    history = []; nextId = 5001; renderHistory();
+    $("purpose").value = "wallet_recharge"; $("status").value = "SUCCESS"; $("amount").value = "500";
+    $("cfid").value = "cfp_5001"; $("orderid").value = "WR-1001"; $("sig").checked = true;
+    $("bal").value = "1200"; $("oamt").value = "899"; $("ostatus").value = "awaiting_payment"; $("processed").value = "";
+    $("out").hidden = true;
+  });
+})();
+</script>
+<!-- factory-selftest --><script>/* factory-selftest: runs the sample's own checks in the browser. The checker reads #selftest. */
+(function () {
+  var errors = [];
+  window.addEventListener('error', function (e) { errors.push(String(e.message || e)); });
+  function eq(a, b) { return JSON.stringify(a) === JSON.stringify(b); }
+  window.addEventListener('load', async function () {
+    var box = document.createElement('div');
+    box.id = 'selftest';
+    var tests = window.SAMPLE_TESTS || [], fn = window.sampleLogic, pass = 0, notes = [];
+    if (typeof fn !== 'function' || !tests.length) {
+      box.dataset.result = 'fail';
+      box.textContent = 'Self-test: the page has no sampleLogic or SAMPLE_TESTS';
+    } else {
+      for (var i = 0; i < tests.length; i++) {
+        var t = tests[i];
+        try {
+          var got = await fn(t.input);
+          if (eq(got, t.expect)) pass++;
+          else notes.push('check ' + (i + 1) + ': expected ' + JSON.stringify(t.expect) + ', got ' + JSON.stringify(got));
+        } catch (e) { notes.push('check ' + (i + 1) + ' threw: ' + e.message); }
+      }
+      box.dataset.result = (pass === tests.length && !errors.length) ? 'pass' : 'fail';
+      box.textContent = 'Self-test: ' + pass + ' of ' + tests.length + ' checks passed on the sample data'
+        + (notes.length ? ' (' + notes.join('; ') + ')' : '') + (errors.length ? ' Page errors: ' + errors.join('; ') : '');
+    }
+    box.style.cssText = 'font:12px/1.4 system-ui,sans-serif;color:#667;max-width:760px;margin:32px auto 16px;padding:10px 14px;border-top:1px solid #e3e3ea';
+    document.body.appendChild(box);
+  });
+})();
+</script></body>
+</html>
