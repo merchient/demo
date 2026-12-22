@@ -1,0 +1,307 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Website lead scoring: hot, warm, cold with auto-reply, owner alert and Sheets row</title>
+<style>
+  :root { --accent: #0f766e; --ink: #1f2937; --muted: #6b7280; --line: #e5e7eb; --bg: #f9fafb; }
+  * { box-sizing: border-box; }
+  body { margin: 0; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif; color: var(--ink); background: var(--bg); line-height: 1.55; }
+  main { max-width: 760px; margin: 0 auto; padding: 32px 20px 48px; }
+  h1 { font-size: 1.6rem; margin: 0 0 6px; }
+  .sub { color: var(--muted); margin: 0 0 28px; }
+  h2 { font-size: 1.1rem; margin: 32px 0 12px; }
+  .card { background: #fff; border: 1px solid var(--line); border-radius: 10px; padding: 20px; margin-bottom: 16px; }
+  label { display: block; font-size: .9rem; font-weight: 600; margin: 12px 0 4px; }
+  input, select, textarea { width: 100%; font: inherit; padding: 9px 10px; border: 1px solid #d1d5db; border-radius: 8px; background: #fff; }
+  textarea { min-height: 80px; resize: vertical; }
+  .row { display: grid; grid-template-columns: 1fr 1fr; gap: 0 14px; }
+  @media (max-width: 560px) { .row { grid-template-columns: 1fr; } }
+  .btns { display: flex; gap: 10px; flex-wrap: wrap; margin-top: 18px; }
+  button { font: inherit; font-weight: 600; padding: 10px 18px; border-radius: 8px; border: 1px solid var(--accent); cursor: pointer; }
+  button.primary { background: var(--accent); color: #fff; }
+  button.ghost { background: #fff; color: var(--accent); }
+  .badge { display: inline-block; padding: 3px 12px; border-radius: 999px; font-weight: 700; text-transform: uppercase; font-size: .85rem; color: #fff; }
+  .hot { background: #b91c1c; } .warm { background: #c2410c; } .cold { background: #2563eb; }
+  .score { font-size: 2rem; font-weight: 700; margin-right: 10px; vertical-align: middle; }
+  ul.reasons { margin: 10px 0 0; padding-left: 20px; color: var(--muted); }
+  pre { white-space: pre-wrap; word-break: break-word; background: var(--bg); border: 1px solid var(--line); border-radius: 8px; padding: 12px; margin: 8px 0 0; font-family: ui-monospace, Menlo, Consolas, monospace; font-size: .88rem; }
+  .k { color: var(--muted); font-size: .85rem; text-transform: uppercase; letter-spacing: .04em; font-weight: 600; }
+  table { width: 100%; border-collapse: collapse; font-size: .88rem; margin-top: 8px; }
+  th, td { border: 1px solid var(--line); padding: 6px 8px; text-align: left; }
+  th { background: var(--bg); }
+  .tablewrap { overflow-x: auto; }
+  .none { color: var(--muted); font-style: italic; margin-top: 8px; }
+  ol li { margin-bottom: 6px; }
+  footer { margin-top: 40px; color: var(--muted); font-size: .85rem; text-align: center; }
+</style>
+</head>
+<body>
+<main>
+  <h1>Score website leads as hot, warm or cold, then auto-reply, alert the owner and log to Sheets</h1>
+  <p class="sub">A working sample on made-up data. The real build connects to your website forms, n8n (or Make), OpenAI/Gemini/Claude, Gmail and Google Sheets.</p>
+
+  <div class="card">
+    <div class="k">New website form submission</div>
+    <div class="row">
+      <div><label for="name">Name</label><input id="name"></div>
+      <div><label for="email">Email</label><input id="email"></div>
+    </div>
+    <div class="row">
+      <div><label for="business">Which business</label>
+        <select id="business">
+          <option value="agency">Brightline Digital (agency)</option>
+          <option value="medical">Northwind Medical Supplies</option>
+          <option value="lab">Clearwater Lab Services</option>
+          <option value="hotel">Harbourview Stays (hotel bookings)</option>
+        </select>
+      </div>
+      <div><label for="received">Received</label><input id="received"></div>
+    </div>
+    <div class="row">
+      <div><label for="budget">Stated budget</label><input id="budget" type="number" min="0"></div>
+      <div><label for="timeline">Timeline</label>
+        <select id="timeline">
+          <option value="this week">This week</option>
+          <option value="this month">This month</option>
+          <option value="later">Later / not sure</option>
+        </select>
+      </div>
+    </div>
+    <label for="message">Message</label>
+    <textarea id="message"></textarea>
+    <div class="btns">
+      <button class="primary" id="run">Run</button>
+      <button class="ghost" data-ex="0">Hotel lead</button>
+      <button class="ghost" data-ex="1">Agency lead</button>
+      <button class="ghost" data-ex="2">Lab lead</button>
+      <button class="ghost" data-ex="3">No email</button>
+    </div>
+  </div>
+
+  <div id="out"></div>
+
+  <h2>How the real build works</h2>
+  <ol>
+    <li>Each website form posts to an n8n webhook (or a Make custom webhook), one per business.</li>
+    <li>An OpenAI/Gemini/Claude step reads the free-text message and fills in intent and urgency; the fixed rules shown here turn that into a score and a hot/warm/cold tier, so results stay explainable.</li>
+    <li>Gmail sends the personalised reply for that tier and business; hot leads also trigger an instant owner alert by Gmail.</li>
+    <li>A Google Sheets (or CRM) row is appended with score, tier and status; hotel leads get a scheduled booking follow-up.</li>
+    <li>Error branches catch bad input (like a missing email) and mark the row "Needs review" instead of failing silently.</li>
+  </ol>
+
+  <footer>Sample by Merchient</footer>
+</main>
+
+<script>
+(function () {
+  var LABELS = {
+    agency: "Brightline Digital",
+    medical: "Northwind Medical Supplies",
+    lab: "Clearwater Lab Services",
+    hotel: "Harbourview Stays"
+  };
+  var URGENT = ["urgent", "asap", "today", "this week"];
+  var INTENT = ["quote", "book", "order", "pricing", "price"];
+
+  function hasAny(text, words) {
+    for (var i = 0; i < words.length; i++) if (text.indexOf(words[i]) !== -1) return true;
+    return false;
+  }
+
+  window.sampleLogic = function (input) {
+    var name = String(input.name || "").trim();
+    var displayName = name || "Unknown";
+    var firstName = name ? name.split(/\s+/)[0] : "there";
+    var email = String(input.email || "").trim();
+    var emailOk = /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email);
+    var label = LABELS[input.business] || LABELS.agency;
+    var budget = Number(input.budget) || 0;
+    var timeline = input.timeline || "later";
+    var message = String(input.message || "");
+    var msg = message.toLowerCase();
+
+    var score = 0, reasons = [];
+    if (budget >= 5000) { score += 30; reasons.push("Budget 5000+ (+30)"); }
+    else if (budget >= 1000) { score += 15; reasons.push("Budget 1000+ (+15)"); }
+    if (timeline === "this week") { score += 25; reasons.push("Timeline this week (+25)"); }
+    else if (timeline === "this month") { score += 15; reasons.push("Timeline this month (+15)"); }
+    if (hasAny(msg, URGENT)) { score += 10; reasons.push("Urgency words (+10)"); }
+    if (hasAny(msg, INTENT)) { score += 15; reasons.push("Buying intent words (+15)"); }
+    if (message.trim().length >= 40) { score += 10; reasons.push("Detailed message (+10)"); }
+    if (score > 100) score = 100;
+
+    var tier = score >= 60 ? "hot" : (score >= 35 ? "warm" : "cold");
+
+    var reply = null, followUpHours = null;
+    if (emailOk) {
+      var subject, line;
+      if (tier === "hot") {
+        subject = label + ": next step on your enquiry";
+        line = input.business === "hotel"
+          ? "Thanks for your booking request. We are holding availability and will confirm your stay within 1 hour."
+          : "Thanks for getting in touch. Your request looks time-sensitive, so a team member will reply within 1 hour.";
+        followUpHours = 24;
+      } else if (tier === "warm") {
+        subject = label + ": thanks for your enquiry";
+        line = "Thanks for your enquiry. We will send you a tailored proposal within 1 business day.";
+        followUpHours = 48;
+      } else {
+        subject = label + ": we received your message";
+        line = "Thanks for your message. We have added you to our list and will follow up with useful information this week.";
+        followUpHours = 168;
+      }
+      reply = {
+        to: email,
+        subject: subject,
+        body: "Hi " + firstName + ",\n\n" + line + "\n\nBest regards,\n" + label + " team"
+      };
+    }
+
+    var ownerAlert = tier === "hot"
+      ? "HOT lead (" + score + ") for " + label + ": " + displayName + " <" + (emailOk ? email : "no email") + ">, budget " + budget + ", " + timeline
+      : null;
+
+    return {
+      score: score,
+      tier: tier,
+      reasons: reasons,
+      reply: reply,
+      ownerAlert: ownerAlert,
+      followUpHours: followUpHours,
+      sheetRow: {
+        received: String(input.receivedAt || ""),
+        name: displayName,
+        email: emailOk ? email : "",
+        business: label,
+        score: score,
+        tier: tier,
+        status: emailOk ? "Auto-replied" : "Needs review"
+      }
+    };
+  };
+
+  window.SAMPLE_TESTS = [
+    {
+      input: { name: "Alex Rowan", email: "alex@example.com", business: "hotel", budget: 6000, timeline: "this week", receivedAt: "2026-12-20 09:15", message: "We need to book 12 rooms for a team retreat, please confirm asap." },
+      expect: {
+        score: 90, tier: "hot",
+        reasons: ["Budget 5000+ (+30)", "Timeline this week (+25)", "Urgency words (+10)", "Buying intent words (+15)", "Detailed message (+10)"],
+        reply: { to: "alex@example.com", subject: "Harbourview Stays: next step on your enquiry", body: "Hi Alex,\n\nThanks for your booking request. We are holding availability and will confirm your stay within 1 hour.\n\nBest regards,\nHarbourview Stays team" },
+        ownerAlert: "HOT lead (90) for Harbourview Stays: Alex Rowan <alex@example.com>, budget 6000, this week",
+        followUpHours: 24,
+        sheetRow: { received: "2026-12-20 09:15", name: "Alex Rowan", email: "alex@example.com", business: "Harbourview Stays", score: 90, tier: "hot", status: "Auto-replied" }
+      }
+    },
+    {
+      input: { name: "Priya Lane", email: "priya@example.com", business: "agency", budget: 2000, timeline: "this month", receivedAt: "2026-12-20 10:02", message: "Can you send a quote for SEO?" },
+      expect: {
+        score: 45, tier: "warm",
+        reasons: ["Budget 1000+ (+15)", "Timeline this month (+15)", "Buying intent words (+15)"],
+        reply: { to: "priya@example.com", subject: "Brightline Digital: thanks for your enquiry", body: "Hi Priya,\n\nThanks for your enquiry. We will send you a tailored proposal within 1 business day.\n\nBest regards,\nBrightline Digital team" },
+        ownerAlert: null,
+        followUpHours: 48,
+        sheetRow: { received: "2026-12-20 10:02", name: "Priya Lane", email: "priya@example.com", business: "Brightline Digital", score: 45, tier: "warm", status: "Auto-replied" }
+      }
+    },
+    {
+      input: { name: "Sam Ortiz", email: "sam@example.com", business: "lab", budget: 0, timeline: "later", receivedAt: "2026-12-20 11:40", message: "Just browsing." },
+      expect: {
+        score: 0, tier: "cold",
+        reasons: [],
+        reply: { to: "sam@example.com", subject: "Clearwater Lab Services: we received your message", body: "Hi Sam,\n\nThanks for your message. We have added you to our list and will follow up with useful information this week.\n\nBest regards,\nClearwater Lab Services team" },
+        ownerAlert: null,
+        followUpHours: 168,
+        sheetRow: { received: "2026-12-20 11:40", name: "Sam Ortiz", email: "sam@example.com", business: "Clearwater Lab Services", score: 0, tier: "cold", status: "Auto-replied" }
+      }
+    },
+    {
+      input: { name: "", email: "", business: "medical", budget: 8000, timeline: "this week", receivedAt: "2026-12-20 12:05", message: "Urgent order of gloves" },
+      expect: {
+        score: 80, tier: "hot",
+        reasons: ["Budget 5000+ (+30)", "Timeline this week (+25)", "Urgency words (+10)", "Buying intent words (+15)"],
+        reply: null,
+        ownerAlert: "HOT lead (80) for Northwind Medical Supplies: Unknown <no email>, budget 8000, this week",
+        followUpHours: null,
+        sheetRow: { received: "2026-12-20 12:05", name: "Unknown", email: "", business: "Northwind Medical Supplies", score: 80, tier: "hot", status: "Needs review" }
+      }
+    }
+  ];
+
+  function $(id) { return document.getElementById(id); }
+  function esc(s) { return String(s).replace(/[&<>"]/g, function (c) { return { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]; }); }
+
+  function fill(inp) {
+    $("name").value = inp.name; $("email").value = inp.email; $("business").value = inp.business;
+    $("budget").value = inp.budget; $("timeline").value = inp.timeline; $("received").value = inp.receivedAt;
+    $("message").value = inp.message;
+  }
+
+  function run() {
+    var input = {
+      name: $("name").value, email: $("email").value, business: $("business").value,
+      budget: Number($("budget").value) || 0, timeline: $("timeline").value,
+      receivedAt: $("received").value, message: $("message").value
+    };
+    var r = window.sampleLogic(input);
+    var h = "";
+    h += '<div class="card"><div class="k">Score</div><div style="margin-top:6px"><span class="score">' + r.score + '</span><span class="badge ' + r.tier + '">' + r.tier + '</span></div>';
+    h += r.reasons.length ? '<ul class="reasons">' + r.reasons.map(function (x) { return "<li>" + esc(x) + "</li>"; }).join("") + "</ul>" : '<p class="none">No scoring signals found.</p>';
+    h += "</div>";
+    h += '<div class="card"><div class="k">Gmail auto-reply</div>';
+    h += r.reply ? "<pre>To: " + esc(r.reply.to) + "\nSubject: " + esc(r.reply.subject) + "\n\n" + esc(r.reply.body) + "</pre>" +
+      '<p class="none">Follow-up scheduled in ' + r.followUpHours + " hours if no response.</p>"
+      : '<p class="none">Not sent: no valid email address. Row flagged for a person to check.</p>';
+    h += "</div>";
+    h += '<div class="card"><div class="k">Owner alert</div>';
+    h += r.ownerAlert ? "<pre>" + esc(r.ownerAlert) + "</pre>" : '<p class="none">No alert: only hot leads notify the owner.</p>';
+    h += "</div>";
+    var row = r.sheetRow, keys = ["received", "name", "email", "business", "score", "tier", "status"];
+    h += '<div class="card"><div class="k">Google Sheets row appended</div><div class="tablewrap"><table><tr>' +
+      keys.map(function (k) { return "<th>" + k + "</th>"; }).join("") + "</tr><tr>" +
+      keys.map(function (k) { return "<td>" + esc(row[k]) + "</td>"; }).join("") + "</tr></table></div></div>";
+    $("out").innerHTML = h;
+  }
+
+  document.addEventListener("DOMContentLoaded", function () {
+    fill(window.SAMPLE_TESTS[0].input);
+    $("run").addEventListener("click", run);
+    Array.prototype.forEach.call(document.querySelectorAll("[data-ex]"), function (b) {
+      b.addEventListener("click", function () { fill(window.SAMPLE_TESTS[+b.getAttribute("data-ex")].input); run(); });
+    });
+    run();
+  });
+})();
+</script>
+<!-- factory-selftest --><script>/* factory-selftest: runs the sample's own checks in the browser. The checker reads #selftest. */
+(function () {
+  var errors = [];
+  window.addEventListener('error', function (e) { errors.push(String(e.message || e)); });
+  function eq(a, b) { return JSON.stringify(a) === JSON.stringify(b); }
+  window.addEventListener('load', async function () {
+    var box = document.createElement('div');
+    box.id = 'selftest';
+    var tests = window.SAMPLE_TESTS || [], fn = window.sampleLogic, pass = 0, notes = [];
+    if (typeof fn !== 'function' || !tests.length) {
+      box.dataset.result = 'fail';
+      box.textContent = 'Self-test: the page has no sampleLogic or SAMPLE_TESTS';
+    } else {
+      for (var i = 0; i < tests.length; i++) {
+        var t = tests[i];
+        try {
+          var got = await fn(t.input);
+          if (eq(got, t.expect)) pass++;
+          else notes.push('check ' + (i + 1) + ': expected ' + JSON.stringify(t.expect) + ', got ' + JSON.stringify(got));
+        } catch (e) { notes.push('check ' + (i + 1) + ' threw: ' + e.message); }
+      }
+      box.dataset.result = (pass === tests.length && !errors.length) ? 'pass' : 'fail';
+      box.textContent = 'Self-test: ' + pass + ' of ' + tests.length + ' checks passed on the sample data'
+        + (notes.length ? ' (' + notes.join('; ') + ')' : '') + (errors.length ? ' Page errors: ' + errors.join('; ') : '');
+    }
+    box.style.cssText = 'font:12px/1.4 system-ui,sans-serif;color:#667;max-width:760px;margin:32px auto 16px;padding:10px 14px;border-top:1px solid #e3e3ea';
+    document.body.appendChild(box);
+  });
+})();
+</script></body>
+</html>
