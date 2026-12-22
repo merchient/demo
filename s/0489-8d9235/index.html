@@ -1,0 +1,262 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>TikTok hashtag and keyword search scraper: sample</title>
+<style>
+  :root { --accent: #0f766e; --ink: #1f2937; --muted: #6b7280; --line: #e5e7eb; --bg: #f9fafb; }
+  * { box-sizing: border-box; }
+  body { margin: 0; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif; color: var(--ink); background: #fff; line-height: 1.55; }
+  main { max-width: 760px; margin: 0 auto; padding: 32px 20px 48px; }
+  h1 { font-size: 1.6rem; margin: 0 0 6px; }
+  .sub { color: var(--muted); margin: 0 0 28px; }
+  h2 { font-size: 1.1rem; margin: 32px 0 12px; }
+  .card { border: 1px solid var(--line); border-radius: 10px; padding: 18px; background: var(--bg); }
+  .grid { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; }
+  label { display: block; font-size: .85rem; color: var(--muted); margin-bottom: 4px; }
+  input, select { width: 100%; padding: 9px 10px; border: 1px solid #d1d5db; border-radius: 7px; font: inherit; background: #fff; }
+  .full { grid-column: 1 / -1; }
+  button { margin-top: 16px; background: var(--accent); color: #fff; border: 0; border-radius: 7px; padding: 10px 22px; font: inherit; font-weight: 600; cursor: pointer; }
+  button:hover { opacity: .9; }
+  .summary { margin: 18px 0 10px; font-weight: 600; }
+  .err { color: #b91c1c; }
+  .tablewrap { overflow-x: auto; border: 1px solid var(--line); border-radius: 8px; }
+  table { border-collapse: collapse; width: 100%; font-size: .85rem; }
+  th, td { text-align: left; padding: 8px 10px; border-bottom: 1px solid var(--line); vertical-align: top; }
+  th { background: var(--bg); white-space: nowrap; }
+  td.num { text-align: right; white-space: nowrap; }
+  .tag { display: inline-block; background: #ccfbf1; color: #115e59; border-radius: 4px; padding: 0 5px; margin: 1px 2px 1px 0; font-size: .78rem; }
+  pre { background: #111827; color: #e5e7eb; padding: 14px; border-radius: 8px; overflow-x: auto; font-size: .78rem; max-height: 360px; }
+  code { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; }
+  ol li { margin-bottom: 8px; }
+  .usage code { background: #f3f4f6; padding: 1px 5px; border-radius: 4px; font-size: .85rem; }
+  footer { margin-top: 40px; padding-top: 16px; border-top: 1px solid var(--line); color: var(--muted); font-size: .85rem; }
+  @media (max-width: 560px) { .grid { grid-template-columns: 1fr; } }
+</style>
+</head>
+<body>
+<main>
+  <h1>Collect TikTok hashtag and keyword search results as structured data</h1>
+  <p class="sub">A working sample on made-up data. The real build connects to TikTok's public search and hashtag pages through a Python scraper (Playwright) and exports CSV/JSON.</p>
+
+  <div class="card">
+    <div class="grid">
+      <div>
+        <label for="mode">Search by</label>
+        <select id="mode">
+          <option value="hashtag">Hashtag</option>
+          <option value="keyword">Keyword</option>
+        </select>
+      </div>
+      <div>
+        <label for="query">Hashtag or keyword</label>
+        <input id="query" value="#coffee">
+      </div>
+      <div>
+        <label for="minViews">Minimum views</label>
+        <input id="minViews" type="number" min="0" value="0">
+      </div>
+      <div>
+        <label for="sortBy">Sort by</label>
+        <select id="sortBy">
+          <option value="views">Most views</option>
+          <option value="date">Newest first</option>
+        </select>
+      </div>
+      <div>
+        <label for="limit">Max results</label>
+        <input id="limit" type="number" min="1" value="10">
+      </div>
+    </div>
+    <button id="run">Run search</button>
+  </div>
+
+  <div id="summary" class="summary"></div>
+  <div class="tablewrap" id="tableWrap"></div>
+  <h2>JSON output</h2>
+  <pre><code id="json"></code></pre>
+
+  <h2>How to run it (real build)</h2>
+  <div class="usage">
+    <ol>
+      <li>Install once: <code>pip install -r requirements.txt</code> then <code>playwright install chromium</code>.</li>
+      <li>Hashtag search: <code>python scrape.py --hashtag coffee --limit 200 --out coffee.csv</code></li>
+      <li>Keyword search: <code>python scrape.py --keyword "latte art" --min-views 10000 --sort date --out latte.json</code></li>
+      <li>Several at once: list hashtags/keywords in <code>queries.txt</code> and run <code>python scrape.py --file queries.txt</code>.</li>
+    </ol>
+  </div>
+
+  <h2>How the real build works</h2>
+  <ol>
+    <li>A headless Chromium browser (Playwright, Python) opens the public TikTok hashtag or search results page for each query.</li>
+    <li>It scrolls the results and reads the page's embedded JSON and network responses, rather than fragile on-screen text.</li>
+    <li>Each video becomes one row: video ID, caption, hashtags, views, likes, engagement and post date. Only public post data is kept, with no personal profile fields.</li>
+    <li>The same filter, sort and limit logic shown above runs, then rows are de-duplicated by video ID.</li>
+    <li>Results are written to CSV and JSON, with polite delays, retries and a log of each run.</li>
+  </ol>
+
+  <footer>Sample by Merchient</footer>
+</main>
+
+<script>
+(function () {
+  var POSTS = [
+    { video_id: "7300000000000000001", caption: "Morning pour-over routine #coffee #slowliving", hashtags: ["coffee", "slowliving"], views: 120000, likes: 9800, posted: "2026-12-01" },
+    { video_id: "7300000000000000002", caption: "Three latte art mistakes to avoid #latteart #coffee #barista", hashtags: ["latteart", "coffee", "barista"], views: 860000, likes: 71000, posted: "2026-12-05" },
+    { video_id: "7300000000000000003", caption: "Cold brew in 5 minutes? Testing a hack #coldbrew #coffee", hashtags: ["coldbrew", "coffee"], views: 45000, likes: 3100, posted: "2026-11-28" },
+    { video_id: "7300000000000000004", caption: "Rainy day study playlist #studywithme #lofi", hashtags: ["studywithme", "lofi"], views: 230000, likes: 18000, posted: "2026-12-10" },
+    { video_id: "7300000000000000005", caption: "Desk setup tour for small rooms #desksetup #studywithme", hashtags: ["desksetup", "studywithme"], views: 9000, likes: 600, posted: "2026-12-12" },
+    { video_id: "7300000000000000006", caption: "Sourdough starter day 7 update #sourdough #baking", hashtags: ["sourdough", "baking"], views: 310000, likes: 25500, posted: "2026-12-03" },
+    { video_id: "7300000000000000007", caption: "Easy coffee cake recipe #baking #recipe", hashtags: ["baking", "recipe"], views: 150000, likes: 12000, posted: "2026-12-08" },
+    { video_id: "7300000000000000008", caption: "Latte at home without a machine #coffee #homecafe", hashtags: ["coffee", "homecafe"], views: 2000, likes: 150, posted: "2026-12-14" }
+  ];
+
+  window.sampleLogic = function (input) {
+    input = input || {};
+    var mode = input.mode === "keyword" ? "keyword" : "hashtag";
+    var raw = String(input.query || "").trim().toLowerCase().replace(/\s+/g, " ");
+    var query = mode === "hashtag" ? raw.replace(/#/g, "").replace(/\s+/g, "") : raw;
+    var minViews = Number(input.minViews) > 0 ? Number(input.minViews) : 0;
+    var sortBy = input.sortBy === "date" ? "date" : "views";
+    var limit = Number(input.limit) >= 1 ? Math.floor(Number(input.limit)) : 10;
+
+    if (!query) {
+      return { mode: mode, query: "", total_matched: 0, returned: 0, rows: [], error: "Enter a hashtag or keyword" };
+    }
+
+    var terms = query.split(" ");
+    var matched = POSTS.filter(function (p) {
+      if (mode === "hashtag") return p.hashtags.indexOf(query) !== -1;
+      var cap = p.caption.toLowerCase();
+      return terms.every(function (t) { return cap.indexOf(t) !== -1; });
+    }).filter(function (p) { return p.views >= minViews; });
+
+    matched.sort(function (a, b) {
+      if (sortBy === "date") return a.posted < b.posted ? 1 : a.posted > b.posted ? -1 : 0;
+      return b.views - a.views;
+    });
+
+    var rows = matched.slice(0, limit).map(function (p) {
+      return {
+        video_id: p.video_id,
+        caption: p.caption,
+        hashtags: p.hashtags.slice(),
+        views: p.views,
+        likes: p.likes,
+        engagement_pct: p.views > 0 ? Math.round(p.likes / p.views * 1000) / 10 : 0,
+        posted: p.posted
+      };
+    });
+
+    return {
+      mode: mode,
+      query: mode === "hashtag" ? "#" + query : query,
+      total_matched: matched.length,
+      returned: rows.length,
+      rows: rows
+    };
+  };
+
+  function row(id, caption, tags, views, likes, eng, posted) {
+    return { video_id: id, caption: caption, hashtags: tags, views: views, likes: likes, engagement_pct: eng, posted: posted };
+  }
+  var R1 = row("7300000000000000001", "Morning pour-over routine #coffee #slowliving", ["coffee", "slowliving"], 120000, 9800, 8.2, "2026-12-01");
+  var R2 = row("7300000000000000002", "Three latte art mistakes to avoid #latteart #coffee #barista", ["latteart", "coffee", "barista"], 860000, 71000, 8.3, "2026-12-05");
+  var R3 = row("7300000000000000003", "Cold brew in 5 minutes? Testing a hack #coldbrew #coffee", ["coldbrew", "coffee"], 45000, 3100, 6.9, "2026-11-28");
+  var R4 = row("7300000000000000004", "Rainy day study playlist #studywithme #lofi", ["studywithme", "lofi"], 230000, 18000, 7.8, "2026-12-10");
+  var R5 = row("7300000000000000005", "Desk setup tour for small rooms #desksetup #studywithme", ["desksetup", "studywithme"], 9000, 600, 6.7, "2026-12-12");
+  var R7 = row("7300000000000000007", "Easy coffee cake recipe #baking #recipe", ["baking", "recipe"], 150000, 12000, 8, "2026-12-08");
+
+  window.SAMPLE_TESTS = [
+    { input: { mode: "hashtag", query: "#Coffee", sortBy: "views", limit: 3 },
+      expect: { mode: "hashtag", query: "#coffee", total_matched: 4, returned: 3, rows: [R2, R1, R3] } },
+    { input: { mode: "keyword", query: "coffee", sortBy: "date", minViews: 10000 },
+      expect: { mode: "keyword", query: "coffee", total_matched: 4, returned: 4, rows: [R7, R2, R1, R3] } },
+    { input: { mode: "hashtag", query: "studywithme", sortBy: "views" },
+      expect: { mode: "hashtag", query: "#studywithme", total_matched: 2, returned: 2, rows: [R4, R5] } },
+    { input: { mode: "keyword", query: "  Latte   ART " },
+      expect: { mode: "keyword", query: "latte art", total_matched: 1, returned: 1, rows: [R2] } },
+    { input: { mode: "hashtag", query: "#pottery" },
+      expect: { mode: "hashtag", query: "#pottery", total_matched: 0, returned: 0, rows: [] } },
+    { input: { mode: "hashtag", query: "   #  " },
+      expect: { mode: "hashtag", query: "", total_matched: 0, returned: 0, rows: [], error: "Enter a hashtag or keyword" } }
+  ];
+
+  function esc(s) {
+    return String(s).replace(/[&<>"]/g, function (c) { return { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]; });
+  }
+  function fmt(n) { return Number(n).toLocaleString("en-US"); }
+
+  function run() {
+    var input = {
+      mode: document.getElementById("mode").value,
+      query: document.getElementById("query").value,
+      minViews: Number(document.getElementById("minViews").value),
+      sortBy: document.getElementById("sortBy").value,
+      limit: Number(document.getElementById("limit").value)
+    };
+    var out = window.sampleLogic(input);
+    var sum = document.getElementById("summary");
+    var wrap = document.getElementById("tableWrap");
+    if (out.error) {
+      sum.innerHTML = '<span class="err">' + esc(out.error) + '</span>';
+      wrap.innerHTML = "";
+    } else {
+      sum.textContent = out.total_matched + " matching video(s) for " + out.mode + " “" + out.query + "”, showing " + out.returned + ".";
+      if (!out.rows.length) {
+        wrap.innerHTML = '<p style="padding:12px;margin:0;color:#6b7280">No results in the sample data. Try #coffee, #baking, #studywithme or the keyword "latte".</p>';
+      } else {
+        var h = '<table><thead><tr><th>Video ID</th><th>Caption</th><th>Hashtags</th><th>Views</th><th>Likes</th><th>Eng. %</th><th>Posted</th></tr></thead><tbody>';
+        out.rows.forEach(function (r) {
+          h += "<tr><td><code>" + esc(r.video_id) + "</code></td><td>" + esc(r.caption) + "</td><td>" +
+            r.hashtags.map(function (t) { return '<span class="tag">#' + esc(t) + "</span>"; }).join("") +
+            '</td><td class="num">' + fmt(r.views) + '</td><td class="num">' + fmt(r.likes) +
+            '</td><td class="num">' + r.engagement_pct + '</td><td class="num">' + esc(r.posted) + "</td></tr>";
+        });
+        wrap.innerHTML = h + "</tbody></table>";
+      }
+    }
+    document.getElementById("json").textContent = JSON.stringify(out, null, 2);
+  }
+
+  document.getElementById("run").addEventListener("click", run);
+  document.getElementById("query").addEventListener("keydown", function (e) { if (e.key === "Enter") run(); });
+  document.getElementById("mode").addEventListener("change", function () {
+    var q = document.getElementById("query");
+    q.value = this.value === "hashtag" ? "#coffee" : "latte art";
+  });
+  run();
+})();
+</script>
+<!-- factory-selftest --><script>/* factory-selftest: runs the sample's own checks in the browser. The checker reads #selftest. */
+(function () {
+  var errors = [];
+  window.addEventListener('error', function (e) { errors.push(String(e.message || e)); });
+  function eq(a, b) { return JSON.stringify(a) === JSON.stringify(b); }
+  window.addEventListener('load', async function () {
+    var box = document.createElement('div');
+    box.id = 'selftest';
+    var tests = window.SAMPLE_TESTS || [], fn = window.sampleLogic, pass = 0, notes = [];
+    if (typeof fn !== 'function' || !tests.length) {
+      box.dataset.result = 'fail';
+      box.textContent = 'Self-test: the page has no sampleLogic or SAMPLE_TESTS';
+    } else {
+      for (var i = 0; i < tests.length; i++) {
+        var t = tests[i];
+        try {
+          var got = await fn(t.input);
+          if (eq(got, t.expect)) pass++;
+          else notes.push('check ' + (i + 1) + ': expected ' + JSON.stringify(t.expect) + ', got ' + JSON.stringify(got));
+        } catch (e) { notes.push('check ' + (i + 1) + ' threw: ' + e.message); }
+      }
+      box.dataset.result = (pass === tests.length && !errors.length) ? 'pass' : 'fail';
+      box.textContent = 'Self-test: ' + pass + ' of ' + tests.length + ' checks passed on the sample data'
+        + (notes.length ? ' (' + notes.join('; ') + ')' : '') + (errors.length ? ' Page errors: ' + errors.join('; ') : '');
+    }
+    box.style.cssText = 'font:12px/1.4 system-ui,sans-serif;color:#667;max-width:760px;margin:32px auto 16px;padding:10px 14px;border-top:1px solid #e3e3ea';
+    document.body.appendChild(box);
+  });
+})();
+</script></body>
+</html>
