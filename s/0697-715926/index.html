@@ -1,0 +1,254 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Two-way stock sync: Danea Enterprise ⇄ Shopify</title>
+<style>
+  :root { --accent: #0f766e; --bg: #f7f8f7; --line: #dfe3e1; --text: #1d2624; --muted: #5d6b68; }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--text);
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif; line-height: 1.5; }
+  main { max-width: 760px; margin: 0 auto; padding: 32px 20px 48px; }
+  h1 { font-size: 1.6rem; margin: 0 0 6px; }
+  .sub { color: var(--muted); margin: 0 0 28px; }
+  h2 { font-size: 1.1rem; margin: 28px 0 10px; }
+  .card { background: #fff; border: 1px solid var(--line); border-radius: 10px; padding: 18px; }
+  table { width: 100%; border-collapse: collapse; font-size: .95rem; }
+  th, td { text-align: left; padding: 8px 6px; border-bottom: 1px solid var(--line); }
+  th { color: var(--muted); font-weight: 600; font-size: .85rem; }
+  td input { width: 70px; }
+  input, select { font: inherit; padding: 6px 8px; border: 1px solid var(--line); border-radius: 6px; background: #fff; }
+  .row { display: flex; flex-wrap: wrap; gap: 14px; margin-top: 14px; align-items: flex-end; }
+  .row label { display: flex; flex-direction: column; font-size: .85rem; color: var(--muted); gap: 4px; }
+  .row label.check { flex-direction: row; align-items: center; gap: 6px; color: var(--text); }
+  button { font: inherit; background: var(--accent); color: #fff; border: 0; border-radius: 6px; padding: 9px 18px; cursor: pointer; }
+  button.ghost { background: #fff; color: var(--accent); border: 1px solid var(--accent); }
+  .presets { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 12px; }
+  .presets button { padding: 5px 10px; font-size: .85rem; }
+  .badge { display: inline-block; padding: 2px 10px; border-radius: 999px; font-size: .85rem; font-weight: 600; background: #e6f2f0; color: var(--accent); }
+  .badge.ignore, .badge.skip { background: #eef0ef; color: var(--muted); }
+  .badge.reject { background: #fbeaea; color: #a33; }
+  .badge.conflict { background: #fdf3e1; color: #9a6200; }
+  pre { background: #f3f5f4; border-radius: 8px; padding: 12px; overflow-x: auto; font-size: .85rem; margin: 12px 0 0; }
+  ul.upd { padding-left: 18px; margin: 10px 0 0; }
+  ol li { margin-bottom: 6px; }
+  .wrap { overflow-x: auto; }
+  footer { margin-top: 40px; color: var(--muted); font-size: .85rem; text-align: center; }
+</style>
+</head>
+<body>
+<main>
+  <h1>Keep stock in sync between Danea Enterprise and Shopify, both ways</h1>
+  <p class="sub">A working sample on made-up data. The real build connects to Danea Enterprise and your Shopify store.</p>
+
+  <h2>1. Current stock (made-up)</h2>
+  <div class="card wrap">
+    <table>
+      <thead><tr><th>SKU</th><th>Product</th><th>Danea qty</th><th>Shopify qty</th><th>Last synced qty</th></tr></thead>
+      <tbody id="stock"></tbody>
+    </table>
+  </div>
+
+  <h2>2. A quantity changes</h2>
+  <div class="card">
+    <div class="row">
+      <label>Changed in
+        <select id="src"><option value="danea">Danea</option><option value="shopify">Shopify</option></select>
+      </label>
+      <label>SKU <select id="sku"></select></label>
+      <label>New quantity <input id="qty" type="number" value="9" style="width:90px"></label>
+      <label class="check"><input id="echo" type="checkbox"> This change was written by the sync itself</label>
+    </div>
+    <div class="row"><button id="run">Run sync</button><button id="reset" class="ghost">Reset data</button></div>
+    <div class="presets">
+      <span style="color:var(--muted);font-size:.85rem;align-self:center">Try:</span>
+      <button class="ghost" data-p="0">Sale on Shopify</button>
+      <button class="ghost" data-p="1">Restock in Danea</button>
+      <button class="ghost" data-p="2">Both changed (conflict)</button>
+      <button class="ghost" data-p="3">Echo (loop check)</button>
+    </div>
+  </div>
+
+  <h2>3. What the sync does</h2>
+  <div class="card" id="out"><span style="color:var(--muted)">Press “Run sync”.</span></div>
+
+  <h2>How the real build works</h2>
+  <ol>
+    <li>Shopify inventory webhooks (orders, refunds, manual edits) trigger the sync within seconds.</li>
+    <li>Danea Enterprise stock changes are picked up through its export/API on a short polling interval and matched to Shopify by SKU.</li>
+    <li>Each change is compared to the last synced quantity: a simple change is pushed to the other side; if both sides moved, the two deltas are merged so no sale or restock is lost.</li>
+    <li>Updates written by the sync are tagged, so they are never sent back (no ping-pong loops).</li>
+    <li>Every update is logged, and a nightly full comparison flags any SKU where Danea and Shopify still differ.</li>
+  </ol>
+
+  <footer>Sample by Merchient</footer>
+</main>
+
+<script>
+window.sampleLogic = function (input) {
+  var products = (input && input.products) || [];
+  var ev = (input && input.event) || {};
+  var label = { danea: "Danea", shopify: "Shopify" };
+  var p = null;
+  for (var i = 0; i < products.length; i++) if (products[i].sku === ev.sku) p = products[i];
+  if (!p) return { action: "skip", reason: "SKU not found in mapping", updates: [], newSynced: null };
+  var qty = ev.qty;
+  if (typeof qty !== "number" || !isFinite(qty) || Math.floor(qty) !== qty || qty < 0)
+    return { action: "reject", reason: "Quantity must be a whole number ≥ 0", updates: [], newSynced: p.synced };
+  if (ev.tag === "sync-echo")
+    return { action: "ignore", reason: "Echo of our own update, not sent back", updates: [], newSynced: p.synced };
+  var src = ev.source === "shopify" ? "shopify" : "danea";
+  var dst = src === "danea" ? "shopify" : "danea";
+  var d1 = qty - p.synced;
+  var d2 = p[dst] - p.synced;
+  if (d1 === 0) return { action: "ignore", reason: "No change since last sync", updates: [], newSynced: p.synced };
+  if (d2 === 0) {
+    return {
+      action: "sync",
+      reason: label[src] + " changed " + p.synced + " → " + qty,
+      updates: [{ system: dst, sku: p.sku, set: qty, tag: "sync-echo" }],
+      newSynced: qty
+    };
+  }
+  var fmt = function (n) { return (n > 0 ? "+" : "") + n; };
+  var merged = Math.max(0, p.synced + d1 + d2);
+  return {
+    action: "conflict",
+    reason: "Both changed since last sync: " + label[src] + " " + fmt(d1) + ", " + label[dst] + " " + fmt(d2) + " → " + merged,
+    updates: [
+      { system: "danea", sku: p.sku, set: merged, tag: "sync-echo" },
+      { system: "shopify", sku: p.sku, set: merged, tag: "sync-echo" }
+    ],
+    newSynced: merged
+  };
+};
+
+window.SAMPLE_TESTS = [
+  { input: { products: [{ sku: "A-100", name: "Linen shirt", danea: 12, shopify: 12, synced: 12 }],
+             event: { source: "danea", sku: "A-100", qty: 9 } },
+    expect: { action: "sync", reason: "Danea changed 12 → 9",
+              updates: [{ system: "shopify", sku: "A-100", set: 9, tag: "sync-echo" }], newSynced: 9 } },
+  { input: { products: [{ sku: "B-200", name: "Canvas bag", danea: 5, shopify: 5, synced: 5 }],
+             event: { source: "shopify", sku: "B-200", qty: 4 } },
+    expect: { action: "sync", reason: "Shopify changed 5 → 4",
+              updates: [{ system: "danea", sku: "B-200", set: 4, tag: "sync-echo" }], newSynced: 4 } },
+  { input: { products: [{ sku: "B-200", name: "Canvas bag", danea: 4, shopify: 5, synced: 4 }],
+             event: { source: "shopify", sku: "B-200", qty: 4, tag: "sync-echo" } },
+    expect: { action: "ignore", reason: "Echo of our own update, not sent back", updates: [], newSynced: 4 } },
+  { input: { products: [{ sku: "C-300", name: "Wool scarf", danea: 10, shopify: 8, synced: 10 }],
+             event: { source: "danea", sku: "C-300", qty: 15 } },
+    expect: { action: "conflict", reason: "Both changed since last sync: Danea +5, Shopify -2 → 13",
+              updates: [{ system: "danea", sku: "C-300", set: 13, tag: "sync-echo" },
+                        { system: "shopify", sku: "C-300", set: 13, tag: "sync-echo" }], newSynced: 13 } },
+  { input: { products: [{ sku: "A-100", name: "Linen shirt", danea: 12, shopify: 12, synced: 12 }],
+             event: { source: "shopify", sku: "Z-999", qty: 3 } },
+    expect: { action: "skip", reason: "SKU not found in mapping", updates: [], newSynced: null } },
+  { input: { products: [{ sku: "A-100", name: "Linen shirt", danea: 12, shopify: 12, synced: 12 }],
+             event: { source: "danea", sku: "A-100", qty: -2 } },
+    expect: { action: "reject", reason: "Quantity must be a whole number ≥ 0", updates: [], newSynced: 12 } }
+];
+
+(function () {
+  var initial = [
+    { sku: "A-100", name: "Linen shirt", danea: 12, shopify: 12, synced: 12 },
+    { sku: "B-200", name: "Canvas bag", danea: 5, shopify: 5, synced: 5 },
+    { sku: "C-300", name: "Wool scarf", danea: 10, shopify: 8, synced: 10 },
+    { sku: "D-400", name: "Leather belt", danea: 0, shopify: 0, synced: 0 }
+  ];
+  var state;
+  var $ = function (id) { return document.getElementById(id); };
+  function esc(s) { return String(s).replace(/[&<>"]/g, function (c) { return { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]; }); }
+
+  function render() {
+    $("stock").innerHTML = state.map(function (p, i) {
+      return "<tr><td>" + esc(p.sku) + "</td><td>" + esc(p.name) + "</td>" +
+        ["danea", "shopify", "synced"].map(function (f) {
+          return '<td><input type="number" data-i="' + i + '" data-f="' + f + '" value="' + p[f] + '"></td>';
+        }).join("") + "</tr>";
+    }).join("");
+    var cur = $("sku").value;
+    $("sku").innerHTML = state.map(function (p) { return "<option>" + esc(p.sku) + "</option>"; }).join("") + "<option>Z-999</option>";
+    if (cur) $("sku").value = cur;
+  }
+  function reset() { state = JSON.parse(JSON.stringify(initial)); render(); }
+
+  $("stock").addEventListener("input", function (e) {
+    var t = e.target; if (!t.dataset.f) return;
+    state[+t.dataset.i][t.dataset.f] = Number(t.value);
+  });
+
+  function run() {
+    var ev = { source: $("src").value, sku: $("sku").value, qty: $("qty").value === "" ? null : Number($("qty").value) };
+    if ($("echo").checked) ev.tag = "sync-echo";
+    var res = window.sampleLogic({ products: JSON.parse(JSON.stringify(state)), event: ev });
+    var html = '<span class="badge ' + res.action + '">' + res.action.toUpperCase() + "</span> " + esc(res.reason);
+    if (res.updates.length) {
+      html += '<ul class="upd">' + res.updates.map(function (u) {
+        return "<li>Set <b>" + esc(u.sku) + "</b> to <b>" + u.set + "</b> in " + (u.system === "danea" ? "Danea" : "Shopify") + " (tagged as sync write)</li>";
+      }).join("") + "</ul>";
+    } else {
+      html += '<ul class="upd"><li>Nothing is sent to either system.</li></ul>';
+    }
+    html += "<pre>" + esc(JSON.stringify(res, null, 2)) + "</pre>";
+    $("out").innerHTML = html;
+    // apply result to the demo table so changes can be chained
+    var p = state.filter(function (x) { return x.sku === ev.sku; })[0];
+    if (p && res.action !== "reject" && res.action !== "skip" && ev.tag !== "sync-echo") {
+      p[ev.source] = ev.qty;
+      res.updates.forEach(function (u) { p[u.system] = u.set; });
+      p.synced = res.newSynced;
+      render();
+    }
+  }
+
+  var presets = [
+    { src: "shopify", sku: "B-200", qty: 4, echo: false },
+    { src: "danea", sku: "A-100", qty: 20, echo: false },
+    { src: "danea", sku: "C-300", qty: 15, echo: false },
+    { src: "shopify", sku: "A-100", qty: 12, echo: true }
+  ];
+  document.querySelectorAll("[data-p]").forEach(function (b) {
+    b.addEventListener("click", function () {
+      var p = presets[+b.dataset.p];
+      $("src").value = p.src; $("sku").value = p.sku; $("qty").value = p.qty; $("echo").checked = p.echo;
+      run();
+    });
+  });
+  $("run").addEventListener("click", run);
+  $("reset").addEventListener("click", function () { reset(); $("out").innerHTML = '<span style="color:var(--muted)">Data reset. Press “Run sync”.</span>'; });
+  reset();
+  $("sku").value = "A-100";
+})();
+</script>
+<!-- factory-selftest --><script>/* factory-selftest: runs the sample's own checks in the browser. The checker reads #selftest. */
+(function () {
+  var errors = [];
+  window.addEventListener('error', function (e) { errors.push(String(e.message || e)); });
+  function eq(a, b) { return JSON.stringify(a) === JSON.stringify(b); }
+  window.addEventListener('load', async function () {
+    var box = document.createElement('div');
+    box.id = 'selftest';
+    var tests = window.SAMPLE_TESTS || [], fn = window.sampleLogic, pass = 0, notes = [];
+    if (typeof fn !== 'function' || !tests.length) {
+      box.dataset.result = 'fail';
+      box.textContent = 'Self-test: the page has no sampleLogic or SAMPLE_TESTS';
+    } else {
+      for (var i = 0; i < tests.length; i++) {
+        var t = tests[i];
+        try {
+          var got = await fn(t.input);
+          if (eq(got, t.expect)) pass++;
+          else notes.push('check ' + (i + 1) + ': expected ' + JSON.stringify(t.expect) + ', got ' + JSON.stringify(got));
+        } catch (e) { notes.push('check ' + (i + 1) + ' threw: ' + e.message); }
+      }
+      box.dataset.result = (pass === tests.length && !errors.length) ? 'pass' : 'fail';
+      box.textContent = 'Self-test: ' + pass + ' of ' + tests.length + ' checks passed on the sample data'
+        + (notes.length ? ' (' + notes.join('; ') + ')' : '') + (errors.length ? ' Page errors: ' + errors.join('; ') : '');
+    }
+    box.style.cssText = 'font:12px/1.4 system-ui,sans-serif;color:#667;max-width:760px;margin:32px auto 16px;padding:10px 14px;border-top:1px solid #e3e3ea';
+    document.body.appendChild(box);
+  });
+})();
+</script></body>
+</html>
