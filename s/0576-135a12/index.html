@@ -1,0 +1,242 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Finance application stage automation – sample</title>
+<style>
+  :root { --accent: #1f6feb; --ink: #1d2330; --muted: #5d6675; --line: #e3e7ee; --bg: #f7f9fc; }
+  * { box-sizing: border-box; }
+  body { margin: 0; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif; color: var(--ink); background: var(--bg); line-height: 1.5; }
+  main { max-width: 760px; margin: 0 auto; padding: 32px 20px 48px; }
+  h1 { font-size: 1.6rem; margin: 0 0 6px; }
+  .lead { color: var(--muted); margin: 0 0 28px; }
+  h2 { font-size: 1.1rem; margin: 28px 0 12px; }
+  .card { background: #fff; border: 1px solid var(--line); border-radius: 10px; padding: 20px; margin-bottom: 18px; }
+  .stages { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; margin-bottom: 18px; }
+  .stages label { border: 1px solid var(--line); border-radius: 8px; padding: 10px 8px; text-align: center; cursor: pointer; font-size: .92rem; }
+  .stages input { display: none; }
+  .stages input:checked + span { color: var(--accent); font-weight: 600; }
+  .stages label:has(input:checked) { border-color: var(--accent); background: #eef4ff; }
+  .grid { display: grid; grid-template-columns: 1fr 1fr; gap: 12px 16px; }
+  .field label { display: block; font-size: .85rem; color: var(--muted); margin-bottom: 4px; }
+  .field input { width: 100%; padding: 8px 10px; border: 1px solid var(--line); border-radius: 6px; font: inherit; }
+  .docs { margin-top: 14px; font-size: .92rem; }
+  .docs span.t { display: block; font-size: .85rem; color: var(--muted); margin-bottom: 4px; }
+  .docs label { margin-right: 14px; white-space: nowrap; }
+  button { margin-top: 18px; background: var(--accent); color: #fff; border: 0; border-radius: 6px; padding: 10px 22px; font: inherit; font-weight: 600; cursor: pointer; }
+  .out h3 { font-size: .8rem; text-transform: uppercase; letter-spacing: .05em; color: var(--accent); margin: 0 0 8px; }
+  table { width: 100%; border-collapse: collapse; font-size: .93rem; }
+  td { padding: 6px 0; border-bottom: 1px solid var(--line); vertical-align: top; }
+  td:first-child { color: var(--muted); width: 40%; }
+  .msg { white-space: pre-wrap; background: var(--bg); border-radius: 6px; padding: 12px; font-size: .93rem; }
+  .err { color: #b42318; }
+  ol li { margin-bottom: 6px; }
+  footer { text-align: center; color: var(--muted); font-size: .85rem; margin-top: 36px; }
+  @media (max-width: 560px) { .stages { grid-template-columns: 1fr 1fr; } .grid { grid-template-columns: 1fr; } }
+</style>
+</head>
+<body>
+<main>
+  <h1>Move a finance application from enquiry to settlement in Zoho One</h1>
+  <p class="lead">A working sample on made-up data. The real build connects to Zoho CRM, Zoho Workdrive, Zoho Campaigns and your accounting and lender platforms.</p>
+
+  <div class="card">
+    <div class="stages" id="stages">
+      <label><input type="radio" name="stage" value="enquiry" checked><span>Enquiry</span></label>
+      <label><input type="radio" name="stage" value="docs_received"><span>Docs received</span></label>
+      <label><input type="radio" name="stage" value="credit_check"><span>Credit check</span></label>
+      <label><input type="radio" name="stage" value="settlement"><span>Settlement</span></label>
+    </div>
+    <div class="grid">
+      <div class="field"><label for="name">Deal</label><input id="name" value="Deal 1042 - Ute"></div>
+      <div class="field"><label for="applicant">Applicant</label><input id="applicant" value="Sam Rivera"></div>
+      <div class="field"><label for="email">Email</label><input id="email" value="sam@example.com"></div>
+      <div class="field"><label for="asset">Asset</label><input id="asset" value="2024 dual-cab ute"></div>
+      <div class="field"><label for="amount">Amount (AUD)</label><input id="amount" type="number" value="85000"></div>
+      <div class="field"><label for="lender">Lender</label><input id="lender" value="Lender A"></div>
+    </div>
+    <div class="docs">
+      <span class="t">Documents still missing (used at "Docs received")</span>
+      <label><input type="checkbox" value="Driver licence"> Driver licence</label>
+      <label><input type="checkbox" value="Payslips or BAS" checked> Payslips or BAS</label>
+      <label><input type="checkbox" value="Bank statements"> Bank statements</label>
+    </div>
+    <button id="run">Run</button>
+  </div>
+
+  <div id="output"></div>
+
+  <h2>How the real build works</h2>
+  <ol>
+    <li>A Blueprint in Zoho CRM controls the Deal stages, so an application can only move forward when the required fields and documents are in.</li>
+    <li>On each stage change a workflow rule updates the Deal (stage, probability, lender) and creates the follow-up task for the assigned broker.</li>
+    <li>Document uploads land in Zoho Workdrive; a Deluge function checks the checklist and flags what is still missing.</li>
+    <li>The client email or SMS goes out from a Zoho CRM template, logged against the contact, replacing the matching HubSpot workflow.</li>
+    <li>Settled deals sync to your accounting platform and feed Zoho Analytics reports on pipeline and settlement volume.</li>
+  </ol>
+
+  <footer>Sample by Merchient</footer>
+</main>
+
+<script>
+window.sampleLogic = function (input) {
+  function fmt(n) {
+    var s = String(Math.round(Number(n) || 0));
+    return "$" + s.replace(/\B(?=(\d{3})+(?!\d))/g, ",");
+  }
+  var d = (input && input.deal) || {};
+  var stage = input && input.stage;
+  var first = String(d.applicant || "there").trim().split(/\s+/)[0];
+  var amt = fmt(d.amount);
+  var missing = Array.isArray(d.missingDocs) ? d.missingDocs : [];
+  var s, p, task, due, subj, body;
+
+  if (stage === "enquiry") {
+    s = "Enquiry"; p = 10; due = 0;
+    task = "Call " + first + " about " + d.asset + " finance";
+    subj = "We've received your finance enquiry";
+    body = "Hi " + first + ", thanks for your enquiry about financing a " + d.asset + " for " + amt +
+      ". A broker will call you today. To get started, please upload your driver licence, last 2 payslips or BAS, and 3 months of bank statements.";
+  } else if (stage === "docs_received" && missing.length > 0) {
+    s = "Docs Pending"; p = 25; due = 1;
+    task = "Chase missing docs from " + first + ": " + missing.join(", ");
+    subj = "A couple more documents needed";
+    body = "Hi " + first + ", thanks for sending your documents. We still need: " + missing.join(", ") +
+      ". Once we have these we can submit your application to " + d.lender + ".";
+  } else if (stage === "docs_received") {
+    s = "Docs Received"; p = 40; due = 1;
+    task = "Prepare credit submission to " + d.lender + " for " + d.name;
+    subj = "Documents received";
+    body = "Hi " + first + ", we have everything we need. We'll prepare your application for " + d.lender +
+      " and update you within 1 business day.";
+  } else if (stage === "credit_check") {
+    s = "Credit Submitted"; p = 60; due = 2;
+    task = "Follow up " + d.lender + " on credit decision for " + d.name;
+    subj = "Your application is with the lender";
+    body = "Hi " + first + ", your application for " + amt + " has been submitted to " + d.lender +
+      ". Credit decisions usually take 1 to 2 business days. We'll let you know as soon as we hear back.";
+  } else if (stage === "settlement") {
+    s = "Settled"; p = 100; due = 0;
+    task = "Send settlement pack and book 12-month review with " + first;
+    subj = "Your finance has settled";
+    body = "Hi " + first + ", great news: your " + d.asset + " finance for " + amt + " with " + d.lender +
+      " has settled. Your settlement pack is attached. We'll check in in 12 months to review your rate.";
+  } else {
+    return { error: "Unknown stage: " + stage };
+  }
+  return {
+    crm: { Deal_Name: d.name, Stage: s, Probability: p, Amount: Number(d.amount) || 0, Lender: d.lender },
+    task: { Subject: task, Owner: "Assigned broker", Due_In_Business_Days: due },
+    message: { To: d.email, Channel: "Email", Subject: subj, Body: body }
+  };
+};
+
+window.SAMPLE_TESTS = [
+  {
+    input: { stage: "enquiry", deal: { name: "Deal 1042 - Ute", applicant: "Sam Rivera", email: "sam@example.com", asset: "2024 dual-cab ute", amount: 85000, lender: "Lender A", missingDocs: [] } },
+    expect: {
+      crm: { Deal_Name: "Deal 1042 - Ute", Stage: "Enquiry", Probability: 10, Amount: 85000, Lender: "Lender A" },
+      task: { Subject: "Call Sam about 2024 dual-cab ute finance", Owner: "Assigned broker", Due_In_Business_Days: 0 },
+      message: { To: "sam@example.com", Channel: "Email", Subject: "We've received your finance enquiry",
+        Body: "Hi Sam, thanks for your enquiry about financing a 2024 dual-cab ute for $85,000. A broker will call you today. To get started, please upload your driver licence, last 2 payslips or BAS, and 3 months of bank statements." }
+    }
+  },
+  {
+    input: { stage: "docs_received", deal: { name: "Deal 1042 - Ute", applicant: "Sam Rivera", email: "sam@example.com", asset: "2024 dual-cab ute", amount: 85000, lender: "Lender A", missingDocs: ["Payslips or BAS", "Bank statements"] } },
+    expect: {
+      crm: { Deal_Name: "Deal 1042 - Ute", Stage: "Docs Pending", Probability: 25, Amount: 85000, Lender: "Lender A" },
+      task: { Subject: "Chase missing docs from Sam: Payslips or BAS, Bank statements", Owner: "Assigned broker", Due_In_Business_Days: 1 },
+      message: { To: "sam@example.com", Channel: "Email", Subject: "A couple more documents needed",
+        Body: "Hi Sam, thanks for sending your documents. We still need: Payslips or BAS, Bank statements. Once we have these we can submit your application to Lender A." }
+    }
+  },
+  {
+    input: { stage: "credit_check", deal: { name: "Deal 2210 - Excavator", applicant: "Alex Chen", email: "alex@example.com", asset: "5t excavator", amount: 1250000, lender: "Lender B", missingDocs: [] } },
+    expect: {
+      crm: { Deal_Name: "Deal 2210 - Excavator", Stage: "Credit Submitted", Probability: 60, Amount: 1250000, Lender: "Lender B" },
+      task: { Subject: "Follow up Lender B on credit decision for Deal 2210 - Excavator", Owner: "Assigned broker", Due_In_Business_Days: 2 },
+      message: { To: "alex@example.com", Channel: "Email", Subject: "Your application is with the lender",
+        Body: "Hi Alex, your application for $1,250,000 has been submitted to Lender B. Credit decisions usually take 1 to 2 business days. We'll let you know as soon as we hear back." }
+    }
+  },
+  {
+    input: { stage: "settlement", deal: { name: "Deal 1042 - Ute", applicant: "Sam Rivera", email: "sam@example.com", asset: "2024 dual-cab ute", amount: 85000, lender: "Lender A", missingDocs: [] } },
+    expect: {
+      crm: { Deal_Name: "Deal 1042 - Ute", Stage: "Settled", Probability: 100, Amount: 85000, Lender: "Lender A" },
+      task: { Subject: "Send settlement pack and book 12-month review with Sam", Owner: "Assigned broker", Due_In_Business_Days: 0 },
+      message: { To: "sam@example.com", Channel: "Email", Subject: "Your finance has settled",
+        Body: "Hi Sam, great news: your 2024 dual-cab ute finance for $85,000 with Lender A has settled. Your settlement pack is attached. We'll check in in 12 months to review your rate." }
+    }
+  },
+  {
+    input: { stage: "approved", deal: { name: "Deal 1042 - Ute", applicant: "Sam Rivera", email: "sam@example.com", asset: "2024 dual-cab ute", amount: 85000, lender: "Lender A", missingDocs: [] } },
+    expect: { error: "Unknown stage: approved" }
+  }
+];
+
+(function () {
+  function esc(s) { return String(s).replace(/[&<>"]/g, function (c) { return { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]; }); }
+  function rows(obj) {
+    var h = "<table>";
+    for (var k in obj) h += "<tr><td>" + esc(k.replace(/_/g, " ")) + "</td><td>" + esc(obj[k]) + "</td></tr>";
+    return h + "</table>";
+  }
+  function run() {
+    var stage = document.querySelector('input[name="stage"]:checked').value;
+    var missing = Array.prototype.map.call(document.querySelectorAll('.docs input:checked'), function (c) { return c.value; });
+    var input = { stage: stage, deal: {
+      name: document.getElementById("name").value,
+      applicant: document.getElementById("applicant").value,
+      email: document.getElementById("email").value,
+      asset: document.getElementById("asset").value,
+      amount: Number(document.getElementById("amount").value),
+      lender: document.getElementById("lender").value,
+      missingDocs: missing
+    } };
+    var out = window.sampleLogic(input);
+    var el = document.getElementById("output");
+    if (out.error) { el.innerHTML = '<div class="card err">' + esc(out.error) + "</div>"; return; }
+    el.innerHTML =
+      '<div class="card out"><h3>Zoho CRM Deal updated</h3>' + rows(out.crm) + "</div>" +
+      '<div class="card out"><h3>Task created</h3>' + rows(out.task) + "</div>" +
+      '<div class="card out"><h3>Client message sent</h3>' +
+      rows({ To: out.message.To, Channel: out.message.Channel, Subject: out.message.Subject }) +
+      '<div class="msg" style="margin-top:10px">' + esc(out.message.Body) + "</div></div>";
+  }
+  document.getElementById("run").addEventListener("click", run);
+  document.getElementById("stages").addEventListener("change", run);
+  run();
+})();
+</script>
+<!-- factory-selftest --><script>/* factory-selftest: runs the sample's own checks in the browser. The checker reads #selftest. */
+(function () {
+  var errors = [];
+  window.addEventListener('error', function (e) { errors.push(String(e.message || e)); });
+  function eq(a, b) { return JSON.stringify(a) === JSON.stringify(b); }
+  window.addEventListener('load', async function () {
+    var box = document.createElement('div');
+    box.id = 'selftest';
+    var tests = window.SAMPLE_TESTS || [], fn = window.sampleLogic, pass = 0, notes = [];
+    if (typeof fn !== 'function' || !tests.length) {
+      box.dataset.result = 'fail';
+      box.textContent = 'Self-test: the page has no sampleLogic or SAMPLE_TESTS';
+    } else {
+      for (var i = 0; i < tests.length; i++) {
+        var t = tests[i];
+        try {
+          var got = await fn(t.input);
+          if (eq(got, t.expect)) pass++;
+          else notes.push('check ' + (i + 1) + ': expected ' + JSON.stringify(t.expect) + ', got ' + JSON.stringify(got));
+        } catch (e) { notes.push('check ' + (i + 1) + ' threw: ' + e.message); }
+      }
+      box.dataset.result = (pass === tests.length && !errors.length) ? 'pass' : 'fail';
+      box.textContent = 'Self-test: ' + pass + ' of ' + tests.length + ' checks passed on the sample data'
+        + (notes.length ? ' (' + notes.join('; ') + ')' : '') + (errors.length ? ' Page errors: ' + errors.join('; ') : '');
+    }
+    box.style.cssText = 'font:12px/1.4 system-ui,sans-serif;color:#667;max-width:760px;margin:32px auto 16px;padding:10px 14px;border-top:1px solid #e3e3ea';
+    document.body.appendChild(box);
+  });
+})();
+</script></body>
+</html>
