@@ -1,0 +1,334 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Stripe payment to welcome email, sheet row, reminders and Google Classroom</title>
+<style>
+  :root { --accent: #2f6f5e; --line: #e2e6e4; --muted: #5d6763; }
+  * { box-sizing: border-box; }
+  body { margin: 0; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif; color: #1d2422; background: #f7f9f8; line-height: 1.5; }
+  main { max-width: 760px; margin: 0 auto; padding: 32px 20px 48px; }
+  h1 { font-size: 1.6rem; margin: 0 0 6px; }
+  .sub { color: var(--muted); margin: 0 0 28px; }
+  section { background: #fff; border: 1px solid var(--line); border-radius: 10px; padding: 20px; margin-bottom: 20px; }
+  h2 { font-size: 1.05rem; margin: 0 0 14px; }
+  .grid { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; }
+  label { display: block; font-size: .85rem; color: var(--muted); margin-bottom: 4px; }
+  input, select { width: 100%; padding: 9px 10px; border: 1px solid #cdd4d1; border-radius: 6px; font: inherit; background: #fff; }
+  button { margin-top: 16px; background: var(--accent); color: #fff; border: 0; border-radius: 6px; padding: 10px 22px; font: inherit; font-weight: 600; cursor: pointer; }
+  button:hover { opacity: .92; }
+  .tag { display: inline-block; padding: 3px 10px; border-radius: 99px; font-size: .8rem; font-weight: 600; background: #e3f0ec; color: var(--accent); }
+  .tag.warn { background: #fbeee0; color: #8a4b0f; }
+  .tag.bad { background: #f9e3e3; color: #8c2020; }
+  .note { margin: 8px 0 0; }
+  .block { margin-top: 18px; }
+  .block h3 { font-size: .9rem; margin: 0 0 8px; text-transform: uppercase; letter-spacing: .04em; color: var(--muted); }
+  pre { white-space: pre-wrap; background: #f3f6f5; border-radius: 6px; padding: 12px; margin: 0; font-family: inherit; }
+  table { width: 100%; border-collapse: collapse; font-size: .9rem; }
+  td, th { text-align: left; padding: 6px 8px; border-bottom: 1px solid var(--line); vertical-align: top; }
+  th { width: 38%; color: var(--muted); font-weight: 500; }
+  ol { padding-left: 20px; margin: 0; }
+  ol li { margin-bottom: 6px; }
+  footer { text-align: center; color: var(--muted); font-size: .85rem; margin-top: 28px; }
+  #tests { font-size: .85rem; color: var(--muted); margin-top: 10px; }
+  @media (max-width: 560px) { .grid { grid-template-columns: 1fr; } }
+</style>
+</head>
+<body>
+<main>
+  <h1>Stripe payment → welcome email → Google Sheet row → reminders → the right Google Classroom</h1>
+  <p class="sub">A working sample on made-up data. The real build connects to Stripe, Gmail, Google Sheets and Google Classroom through Make.com.</p>
+
+  <section>
+    <h2>A Stripe payment comes in</h2>
+    <div class="grid">
+      <div><label for="name">Student name</label><input id="name" value="Jordan Sample"></div>
+      <div><label for="email">Student email</label><input id="email" value="jordan@example.com"></div>
+      <div><label for="cls">Payment link / class</label>
+        <select id="cls"></select></div>
+      <div><label for="ptype">Payment type</label>
+        <select id="ptype"><option value="full">Full payment</option><option value="instalment">Instalment</option></select></div>
+      <div><label for="inum">Instalment number (if instalment)</label><input id="inum" type="number" min="1" value="1"></div>
+      <div><label for="paid">Payment date</label><input id="paid" type="date" value="2027-01-10"></div>
+      <div><label for="start">Class start date</label><input id="start" type="date" value="2027-02-08"></div>
+    </div>
+    <button id="run">Run</button>
+  </section>
+
+  <section id="out"><h2>What the automation does</h2><p class="note">Press Run.</p></section>
+
+  <section>
+    <h2>How the real build works</h2>
+    <ol>
+      <li><b>Scenario 1 (Stripe → Gmail → Sheets):</b> a Stripe "payment succeeded" trigger reads which of the 6 payment links was used. First payments send your welcome template from Gmail and add one row to Google Sheets; later instalments only update that row.</li>
+      <li><b>Scenario 2 (daily schedule):</b> Make reads the sheet each morning and finds students whose start date is 7 days away and whose "Reminder 1" column is empty.</li>
+      <li>It sends Reminder 1 from Gmail, invites the student to the matching Google Classroom (1 of 6) and shares the class folder, then writes "Sent" plus the date to the sheet.</li>
+      <li>The same scenario sends Reminder 2 at 24 hours out and marks that column too, so the sheet always shows what has been done.</li>
+      <li>Late sign-ups (less than a week to go) get Reminder 1 and the Classroom invite on the next run, so nobody is missed.</li>
+    </ol>
+  </section>
+
+  <footer>Sample by Merchient</footer>
+</main>
+
+<script>
+(function () {
+  var CLASSES = {
+    1: { label: "Monday 6:00 pm", instalments: false },
+    2: { label: "Tuesday 10:00 am", instalments: false },
+    3: { label: "Wednesday 6:00 pm", instalments: false },
+    4: { label: "Thursday 10:00 am", instalments: false },
+    5: { label: "Saturday 9:00 am", instalments: true },
+    6: { label: "Sunday 2:00 pm", instalments: false }
+  };
+  window.SAMPLE_CLASSES = CLASSES;
+
+  function addDays(iso, n) {
+    var p = iso.split("-");
+    var d = new Date(Date.UTC(+p[0], +p[1] - 1, +p[2]));
+    d.setUTCDate(d.getUTCDate() + n);
+    return d.toISOString().slice(0, 10);
+  }
+
+  window.sampleLogic = function (input) {
+    var id = Number(input.classId);
+    var c = CLASSES[id];
+    var className = "Class " + id + " - " + c.label;
+    var isInst = input.paymentType === "instalment";
+    var num = isInst ? Number(input.instalmentNumber || 1) : 0;
+
+    if (isInst && !c.instalments) {
+      return {
+        action: "rejected",
+        note: "Class " + id + " does not take instalments. Only Class 5 does.",
+        welcomeEmail: null, sheetRow: null, sheetUpdate: null, reminders: [], classroom: null
+      };
+    }
+
+    if (isInst && num > 1) {
+      return {
+        action: "instalment_logged",
+        note: "Instalment " + num + " for an existing student: no second welcome email or row.",
+        welcomeEmail: null,
+        sheetRow: null,
+        sheetUpdate: { findEmail: input.email, set: { Payment: "Instalment " + num + " received " + input.paidOn } },
+        reminders: [],
+        classroom: null
+      };
+    }
+
+    var r1 = addDays(input.startDate, -7);
+    var r1late = r1 < input.paidOn;
+    if (r1late) r1 = input.paidOn;
+    var r2 = addDays(input.startDate, -1);
+    var first = String(input.studentName).trim().split(" ")[0];
+
+    return {
+      action: "new_student",
+      note: "New student: welcome email sent, row added.",
+      welcomeEmail: {
+        to: input.email,
+        subject: "Welcome to " + className,
+        body: "Hi " + first + ",\n\nYou're booked into " + className + ", starting " + input.startDate +
+          ".\nReminder 1 arrives " + r1 + " with your Google Classroom invite; reminder 2 arrives " + r2 +
+          ".\n\nSee you in class!"
+      },
+      sheetRow: {
+        Student: input.studentName,
+        Email: input.email,
+        Class: className,
+        "Start date": input.startDate,
+        Payment: isInst ? "Instalment 1" : "Full",
+        Welcome: "Sent " + input.paidOn,
+        "Reminder 1": "Scheduled " + r1,
+        "Reminder 2": "Scheduled " + r2,
+        Classroom: "Added with Reminder 1"
+      },
+      sheetUpdate: null,
+      reminders: [
+        { step: "Reminder 1 (1 week before)", sendOn: r1, late: r1late },
+        { step: "Reminder 2 (24 hours before)", sendOn: r2, late: false }
+      ],
+      classroom: { name: className, folder: "Classroom/Class " + id, addedOn: r1 }
+    };
+  };
+
+  window.SAMPLE_TESTS = [
+    {
+      input: { studentName: "Jordan Sample", email: "jordan@example.com", classId: 2, paymentType: "full", instalmentNumber: 1, paidOn: "2027-01-10", startDate: "2027-02-08" },
+      expect: {
+        action: "new_student",
+        note: "New student: welcome email sent, row added.",
+        welcomeEmail: {
+          to: "jordan@example.com",
+          subject: "Welcome to Class 2 - Tuesday 10:00 am",
+          body: "Hi Jordan,\n\nYou're booked into Class 2 - Tuesday 10:00 am, starting 2027-02-08.\nReminder 1 arrives 2027-02-01 with your Google Classroom invite; reminder 2 arrives 2027-02-07.\n\nSee you in class!"
+        },
+        sheetRow: { Student: "Jordan Sample", Email: "jordan@example.com", Class: "Class 2 - Tuesday 10:00 am", "Start date": "2027-02-08", Payment: "Full", Welcome: "Sent 2027-01-10", "Reminder 1": "Scheduled 2027-02-01", "Reminder 2": "Scheduled 2027-02-07", Classroom: "Added with Reminder 1" },
+        sheetUpdate: null,
+        reminders: [
+          { step: "Reminder 1 (1 week before)", sendOn: "2027-02-01", late: false },
+          { step: "Reminder 2 (24 hours before)", sendOn: "2027-02-07", late: false }
+        ],
+        classroom: { name: "Class 2 - Tuesday 10:00 am", folder: "Classroom/Class 2", addedOn: "2027-02-01" }
+      }
+    },
+    {
+      input: { studentName: "Lead B", email: "leadb@example.com", classId: 5, paymentType: "instalment", instalmentNumber: 1, paidOn: "2027-01-20", startDate: "2027-03-06" },
+      expect: {
+        action: "new_student",
+        note: "New student: welcome email sent, row added.",
+        welcomeEmail: {
+          to: "leadb@example.com",
+          subject: "Welcome to Class 5 - Saturday 9:00 am",
+          body: "Hi Lead,\n\nYou're booked into Class 5 - Saturday 9:00 am, starting 2027-03-06.\nReminder 1 arrives 2027-02-27 with your Google Classroom invite; reminder 2 arrives 2027-03-05.\n\nSee you in class!"
+        },
+        sheetRow: { Student: "Lead B", Email: "leadb@example.com", Class: "Class 5 - Saturday 9:00 am", "Start date": "2027-03-06", Payment: "Instalment 1", Welcome: "Sent 2027-01-20", "Reminder 1": "Scheduled 2027-02-27", "Reminder 2": "Scheduled 2027-03-05", Classroom: "Added with Reminder 1" },
+        sheetUpdate: null,
+        reminders: [
+          { step: "Reminder 1 (1 week before)", sendOn: "2027-02-27", late: false },
+          { step: "Reminder 2 (24 hours before)", sendOn: "2027-03-05", late: false }
+        ],
+        classroom: { name: "Class 5 - Saturday 9:00 am", folder: "Classroom/Class 5", addedOn: "2027-02-27" }
+      }
+    },
+    {
+      input: { studentName: "Lead B", email: "leadb@example.com", classId: 5, paymentType: "instalment", instalmentNumber: 2, paidOn: "2027-02-20", startDate: "2027-03-06" },
+      expect: {
+        action: "instalment_logged",
+        note: "Instalment 2 for an existing student: no second welcome email or row.",
+        welcomeEmail: null,
+        sheetRow: null,
+        sheetUpdate: { findEmail: "leadb@example.com", set: { Payment: "Instalment 2 received 2027-02-20" } },
+        reminders: [],
+        classroom: null
+      }
+    },
+    {
+      input: { studentName: "Lead C", email: "leadc@example.com", classId: 1, paymentType: "instalment", instalmentNumber: 1, paidOn: "2027-01-05", startDate: "2027-02-01" },
+      expect: {
+        action: "rejected",
+        note: "Class 1 does not take instalments. Only Class 5 does.",
+        welcomeEmail: null, sheetRow: null, sheetUpdate: null, reminders: [], classroom: null
+      }
+    },
+    {
+      input: { studentName: "Lead D", email: "leadd@example.com", classId: 6, paymentType: "full", instalmentNumber: 1, paidOn: "2027-01-14", startDate: "2027-01-17" },
+      expect: {
+        action: "new_student",
+        note: "New student: welcome email sent, row added.",
+        welcomeEmail: {
+          to: "leadd@example.com",
+          subject: "Welcome to Class 6 - Sunday 2:00 pm",
+          body: "Hi Lead,\n\nYou're booked into Class 6 - Sunday 2:00 pm, starting 2027-01-17.\nReminder 1 arrives 2027-01-14 with your Google Classroom invite; reminder 2 arrives 2027-01-16.\n\nSee you in class!"
+        },
+        sheetRow: { Student: "Lead D", Email: "leadd@example.com", Class: "Class 6 - Sunday 2:00 pm", "Start date": "2027-01-17", Payment: "Full", Welcome: "Sent 2027-01-14", "Reminder 1": "Scheduled 2027-01-14", "Reminder 2": "Scheduled 2027-01-16", Classroom: "Added with Reminder 1" },
+        sheetUpdate: null,
+        reminders: [
+          { step: "Reminder 1 (1 week before)", sendOn: "2027-01-14", late: true },
+          { step: "Reminder 2 (24 hours before)", sendOn: "2027-01-16", late: false }
+        ],
+        classroom: { name: "Class 6 - Sunday 2:00 pm", folder: "Classroom/Class 6", addedOn: "2027-01-14" }
+      }
+    }
+  ];
+
+  function esc(s) {
+    return String(s).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+  }
+  function table(obj) {
+    var h = "<table>";
+    Object.keys(obj).forEach(function (k) { h += "<tr><th>" + esc(k) + "</th><td>" + esc(obj[k]) + "</td></tr>"; });
+    return h + "</table>";
+  }
+
+  function render(o) {
+    var tagClass = o.action === "new_student" ? "" : (o.action === "rejected" ? " bad" : " warn");
+    var tagText = o.action === "new_student" ? "New student" : (o.action === "rejected" ? "Flagged" : "Instalment only");
+    var h = "<h2>What the automation does</h2><span class='tag" + tagClass + "'>" + tagText + "</span><p class='note'>" + esc(o.note) + "</p>";
+    if (o.welcomeEmail) {
+      h += "<div class='block'><h3>Welcome email (Gmail)</h3><pre>To: " + esc(o.welcomeEmail.to) + "\nSubject: " + esc(o.welcomeEmail.subject) + "\n\n" + esc(o.welcomeEmail.body) + "</pre></div>";
+    }
+    if (o.sheetRow) h += "<div class='block'><h3>New Google Sheet row</h3>" + table(o.sheetRow) + "</div>";
+    if (o.sheetUpdate) h += "<div class='block'><h3>Google Sheet update (existing row)</h3>" + table({ "Find row by email": o.sheetUpdate.findEmail, "Set Payment to": o.sheetUpdate.set.Payment }) + "</div>";
+    if (o.reminders.length) {
+      h += "<div class='block'><h3>Reminder schedule</h3><table>";
+      o.reminders.forEach(function (r) {
+        h += "<tr><th>" + esc(r.step) + "</th><td>" + esc(r.sendOn) + (r.late ? " <span class='tag warn'>late sign-up, sent on next run</span>" : "") + "<br><small>Sheet column marked \"Sent\" once it goes out</small></td></tr>";
+      });
+      h += "</table></div>";
+    }
+    if (o.classroom) h += "<div class='block'><h3>Google Classroom</h3>" + table({ "Classroom": o.classroom.name, "Folder shared": o.classroom.folder, "Student added on": o.classroom.addedOn + " (with Reminder 1)" }) + "</div>";
+    document.getElementById("out").innerHTML = h + "<div id='tests'></div>";
+  }
+
+  function runTests() {
+    var pass = 0;
+    window.SAMPLE_TESTS.forEach(function (t) {
+      if (JSON.stringify(window.sampleLogic(t.input)) === JSON.stringify(t.expect)) pass++;
+    });
+    var el = document.getElementById("tests");
+    if (el) el.textContent = "Built-in checks: " + pass + " of " + window.SAMPLE_TESTS.length + " pass.";
+  }
+
+  function run() {
+    var input = {
+      studentName: document.getElementById("name").value,
+      email: document.getElementById("email").value,
+      classId: Number(document.getElementById("cls").value),
+      paymentType: document.getElementById("ptype").value,
+      instalmentNumber: Number(document.getElementById("inum").value) || 1,
+      paidOn: document.getElementById("paid").value,
+      startDate: document.getElementById("start").value
+    };
+    if (!input.paidOn || !input.startDate) { document.getElementById("out").innerHTML = "<h2>What the automation does</h2><p class='note'>Pick both dates.</p>"; return; }
+    render(window.sampleLogic(input));
+    runTests();
+  }
+
+  document.addEventListener("DOMContentLoaded", function () {
+    var sel = document.getElementById("cls");
+    Object.keys(CLASSES).forEach(function (k) {
+      var o = document.createElement("option");
+      o.value = k;
+      o.textContent = "Class " + k + " - " + CLASSES[k].label + (CLASSES[k].instalments ? " (instalments allowed)" : "");
+      if (k === "2") o.selected = true;
+      sel.appendChild(o);
+    });
+    document.getElementById("run").addEventListener("click", run);
+    run();
+  });
+})();
+</script>
+<!-- factory-selftest --><script>/* factory-selftest: runs the sample's own checks in the browser. The checker reads #selftest. */
+(function () {
+  var errors = [];
+  window.addEventListener('error', function (e) { errors.push(String(e.message || e)); });
+  function eq(a, b) { return JSON.stringify(a) === JSON.stringify(b); }
+  window.addEventListener('load', async function () {
+    var box = document.createElement('div');
+    box.id = 'selftest';
+    var tests = window.SAMPLE_TESTS || [], fn = window.sampleLogic, pass = 0, notes = [];
+    if (typeof fn !== 'function' || !tests.length) {
+      box.dataset.result = 'fail';
+      box.textContent = 'Self-test: the page has no sampleLogic or SAMPLE_TESTS';
+    } else {
+      for (var i = 0; i < tests.length; i++) {
+        var t = tests[i];
+        try {
+          var got = await fn(t.input);
+          if (eq(got, t.expect)) pass++;
+          else notes.push('check ' + (i + 1) + ': expected ' + JSON.stringify(t.expect) + ', got ' + JSON.stringify(got));
+        } catch (e) { notes.push('check ' + (i + 1) + ' threw: ' + e.message); }
+      }
+      box.dataset.result = (pass === tests.length && !errors.length) ? 'pass' : 'fail';
+      box.textContent = 'Self-test: ' + pass + ' of ' + tests.length + ' checks passed on the sample data'
+        + (notes.length ? ' (' + notes.join('; ') + ')' : '') + (errors.length ? ' Page errors: ' + errors.join('; ') : '');
+    }
+    box.style.cssText = 'font:12px/1.4 system-ui,sans-serif;color:#667;max-width:760px;margin:32px auto 16px;padding:10px 14px;border-top:1px solid #e3e3ea';
+    document.body.appendChild(box);
+  });
+})();
+</script></body>
+</html>
