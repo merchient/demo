@@ -1,0 +1,225 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Combine text PDFs into one clean Word document</title>
+<style>
+  :root { --accent: #2b5fab; --ink: #1d2430; --muted: #5d6675; --line: #dde2ea; --bg: #f6f7f9; }
+  * { box-sizing: border-box; }
+  body { margin: 0; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif; color: var(--ink); background: var(--bg); line-height: 1.55; }
+  main { max-width: 760px; margin: 0 auto; padding: 32px 18px 48px; }
+  h1 { font-size: 1.6rem; margin: 0 0 6px; }
+  .sub { color: var(--muted); margin: 0 0 28px; }
+  h2 { font-size: 1.1rem; margin: 32px 0 12px; }
+  .doc { background: #fff; border: 1px solid var(--line); border-radius: 10px; padding: 14px; margin-bottom: 14px; }
+  .doc-top { display: flex; gap: 8px; align-items: center; margin-bottom: 8px; }
+  .doc-top input { flex: 1; font: inherit; padding: 6px 8px; border: 1px solid var(--line); border-radius: 6px; }
+  .doc textarea { width: 100%; min-height: 120px; font: 0.9rem/1.45 ui-monospace, Menlo, Consolas, monospace; padding: 8px; border: 1px solid var(--line); border-radius: 6px; resize: vertical; }
+  button { font: inherit; cursor: pointer; border-radius: 6px; border: 1px solid var(--line); background: #fff; padding: 6px 10px; }
+  button.primary { background: var(--accent); color: #fff; border-color: var(--accent); padding: 10px 20px; font-weight: 600; }
+  .row { display: flex; gap: 10px; flex-wrap: wrap; margin: 8px 0 0; }
+  .hint { color: var(--muted); font-size: 0.88rem; }
+  .stats { display: flex; gap: 10px; flex-wrap: wrap; margin-bottom: 14px; }
+  .stat { background: #fff; border: 1px solid var(--line); border-radius: 8px; padding: 8px 12px; font-size: 0.9rem; }
+  .stat b { color: var(--accent); }
+  .page { background: #fff; border: 1px solid var(--line); box-shadow: 0 2px 10px rgba(0,0,0,0.06); padding: 40px 44px; font-family: Calibri, Carlito, "Segoe UI", Arial, sans-serif; }
+  .page h3 { color: var(--accent); font-size: 1.15rem; margin: 26px 0 10px; border-bottom: 1px solid var(--line); padding-bottom: 4px; }
+  .page h3:first-child { margin-top: 0; }
+  .page p { margin: 0 0 10px; }
+  .skipped { color: #9a4b00; font-size: 0.9rem; margin-top: 10px; }
+  ol.how li { margin-bottom: 6px; }
+  footer { text-align: center; color: var(--muted); font-size: 0.85rem; margin-top: 40px; }
+  @media (max-width: 520px) { .page { padding: 24px 18px; } }
+</style>
+</head>
+<body>
+<main>
+  <h1>Combine text PDFs into one clean, editable Word document</h1>
+  <p class="sub">A working sample on made-up data. The real build connects to your PDF files and Microsoft Word.</p>
+
+  <h2>1. Text pulled from each PDF (in order)</h2>
+  <p class="hint">This is raw text as it comes out of a PDF: broken lines, split words, page numbers. Edit it, add a PDF, or reorder.</p>
+  <div id="docs"></div>
+  <div class="row">
+    <button id="add">+ Add a PDF</button>
+    <button id="run" class="primary">Run</button>
+  </div>
+
+  <h2>2. The combined Word document</h2>
+  <div class="stats" id="stats"></div>
+  <div class="page" id="page"></div>
+  <div class="skipped" id="skipped"></div>
+  <div class="row"><button id="download">Download as .doc</button></div>
+
+  <h2>How the real build works</h2>
+  <ol class="how">
+    <li>Each of your text PDFs is read with a text extractor (no retyping), page by page, in the order you choose.</li>
+    <li>The same clean-up shown here runs on every page: page numbers dropped, split words re-joined, broken lines merged into paragraphs, odd PDF characters fixed.</li>
+    <li>Every PDF gets its own heading, and all content goes into one Microsoft Word (.docx) file using real Word heading and paragraph styles.</li>
+    <li>A word count per PDF is checked against the source so nothing is missing, then a final proofread pass catches conversion errors.</li>
+  </ol>
+
+  <footer>Sample by Merchient</footer>
+</main>
+
+<script>
+window.sampleLogic = function (input) {
+  var docs = (input && input.docs) || [];
+  var sections = [], skipped = [];
+  var removed = 0, words = 0, paraCount = 0;
+  var pageNum = /^(page\s+)?\d+(\s+of\s+\d+)?$|^-\s*\d+\s*-$/i;
+  docs.forEach(function (d) {
+    var name = (d.name || "").trim() || "Untitled";
+    var text = String(d.text || "").replace(/\r\n?/g, "\n")
+      .replace(/ﬁ/g, "fi").replace(/ﬂ/g, "fl");
+    var lines = text.split("\n");
+    var paras = [], buf = "";
+    lines.forEach(function (raw) {
+      var line = raw.trim();
+      if (line && pageNum.test(line)) { removed++; return; }
+      if (!line) { if (buf) { paras.push(buf); buf = ""; } return; }
+      if (/[A-Za-z]-$/.test(buf) && /^[a-z]/.test(line)) buf = buf.slice(0, -1) + line;
+      else buf = buf ? buf + " " + line : line;
+    });
+    if (buf) paras.push(buf);
+    paras = paras.map(function (p) { return p.replace(/\s+/g, " ").trim(); })
+                 .filter(function (p) { return p.length > 0; });
+    if (!paras.length) { skipped.push(name); return; }
+    paras.forEach(function (p) { words += p.split(" ").length; });
+    paraCount += paras.length;
+    sections.push({ heading: (sections.length + 1) + ". " + name, paragraphs: paras });
+  });
+  return {
+    sections: sections,
+    skipped: skipped,
+    stats: { documents: sections.length, paragraphs: paraCount, words: words, removedPageNumbers: removed }
+  };
+};
+
+window.SAMPLE_TESTS = [
+  {
+    input: { docs: [{ name: "intro.pdf", text: "Welcome to the\nannual report.\n\nThis year we grew." }] },
+    expect: { sections: [{ heading: "1. intro.pdf", paragraphs: ["Welcome to the annual report.", "This year we grew."] }],
+      skipped: [], stats: { documents: 1, paragraphs: 2, words: 9, removedPageNumbers: 0 } }
+  },
+  {
+    input: { docs: [{ name: "notes.pdf", text: "The infor-\nmation is\nPage 2\ncomplete." }] },
+    expect: { sections: [{ heading: "1. notes.pdf", paragraphs: ["The information is complete."] }],
+      skipped: [], stats: { documents: 1, paragraphs: 1, words: 4, removedPageNumbers: 1 } }
+  },
+  {
+    input: { docs: [
+      { name: "a.pdf", text: "First doc." },
+      { name: "b.pdf", text: "   \n  " },
+      { name: "c.pdf", text: "- 4 -\nThe ﬁnal  line." }
+    ] },
+    expect: { sections: [
+        { heading: "1. a.pdf", paragraphs: ["First doc."] },
+        { heading: "2. c.pdf", paragraphs: ["The final line."] }
+      ],
+      skipped: ["b.pdf"], stats: { documents: 2, paragraphs: 2, words: 5, removedPageNumbers: 1 } }
+  },
+  {
+    input: { docs: [] },
+    expect: { sections: [], skipped: [], stats: { documents: 0, paragraphs: 0, words: 0, removedPageNumbers: 0 } }
+  }
+];
+
+(function () {
+  var samples = [
+    { name: "Northwind Clinic - Welcome Guide.pdf", text:
+"Welcome to Northwind Clinic. This guide ex-\nplains how to book visits, what to bring,\nand how to reach the front desk.\n\nPlease arrive ten minutes early for your\nfirst appointment so we can complete\nyour registration.\n\nPage 1 of 2\n\nVisits can be booked online or at the\nreception desk. Bring a photo ID and\nany previous medical records.\n\nPage 2 of 2" },
+    { name: "Northwind Clinic - Visit Policy.pdf", text:
+"Cancellations must be made at least 24\nhours in advance. Late cancel-\nlations may be charged.\n\n- 1 -\n\nRepeat prescriptions are ﬁlled within\ntwo working days of the request.\n\n- 2 -" },
+    { name: "Staff Notes (blank scan).pdf", text: "\n   \n" }
+  ];
+  var docsEl = document.getElementById("docs");
+  var last = null;
+
+  function render(list) {
+    docsEl.innerHTML = "";
+    list.forEach(function (d, i) {
+      var box = document.createElement("div");
+      box.className = "doc";
+      box.innerHTML = '<div class="doc-top"><input aria-label="PDF name"><button data-a="up" title="Move up">&uarr;</button><button data-a="down" title="Move down">&darr;</button><button data-a="del" title="Remove">&times;</button></div><textarea aria-label="Extracted text"></textarea>';
+      box.querySelector("input").value = d.name;
+      box.querySelector("textarea").value = d.text;
+      box.querySelector('[data-a="up"]').onclick = function () { var l = read(); if (i > 0) { var t = l[i - 1]; l[i - 1] = l[i]; l[i] = t; } render(l); run(); };
+      box.querySelector('[data-a="down"]').onclick = function () { var l = read(); if (i < l.length - 1) { var t = l[i + 1]; l[i + 1] = l[i]; l[i] = t; } render(l); run(); };
+      box.querySelector('[data-a="del"]').onclick = function () { var l = read(); l.splice(i, 1); render(l); run(); };
+      docsEl.appendChild(box);
+    });
+  }
+  function read() {
+    return Array.prototype.map.call(docsEl.querySelectorAll(".doc"), function (b) {
+      return { name: b.querySelector("input").value, text: b.querySelector("textarea").value };
+    });
+  }
+  function esc(s) { return s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;"); }
+  function bodyHtml(out) {
+    return out.sections.map(function (s) {
+      return "<h3>" + esc(s.heading) + "</h3>" + s.paragraphs.map(function (p) { return "<p>" + esc(p) + "</p>"; }).join("");
+    }).join("");
+  }
+  function run() {
+    var out = window.sampleLogic({ docs: read() });
+    last = out;
+    var st = out.stats;
+    document.getElementById("stats").innerHTML =
+      '<div class="stat"><b>' + st.documents + '</b> PDFs merged</div>' +
+      '<div class="stat"><b>' + st.paragraphs + '</b> paragraphs</div>' +
+      '<div class="stat"><b>' + st.words + '</b> words</div>' +
+      '<div class="stat"><b>' + st.removedPageNumbers + '</b> page numbers removed</div>';
+    document.getElementById("page").innerHTML = bodyHtml(out) || '<p class="hint">No text yet. Add a PDF above.</p>';
+    document.getElementById("skipped").textContent = out.skipped.length
+      ? "Flagged for review (no text found, may be a scanned image): " + out.skipped.join(", ") : "";
+  }
+  document.getElementById("add").onclick = function () {
+    var l = read(); l.push({ name: "New document.pdf", text: "Paste extracted text\nhere.\n\nPage 1" }); render(l); run();
+  };
+  document.getElementById("run").onclick = run;
+  document.getElementById("download").onclick = function () {
+    if (!last) run();
+    var html = '<html><head><meta charset="utf-8"><title>Combined document</title></head><body style="font-family:Calibri,Arial,sans-serif">' + bodyHtml(last) + "</body></html>";
+    var blob = new Blob(["﻿" + html], { type: "application/msword" });
+    var a = document.createElement("a");
+    a.href = URL.createObjectURL(blob);
+    a.download = "combined-document.doc";
+    document.body.appendChild(a); a.click(); a.remove();
+  };
+  render(samples);
+  run();
+})();
+</script>
+<!-- factory-selftest --><script>/* factory-selftest: runs the sample's own checks in the browser. The checker reads #selftest. */
+(function () {
+  var errors = [];
+  window.addEventListener('error', function (e) { errors.push(String(e.message || e)); });
+  function eq(a, b) { return JSON.stringify(a) === JSON.stringify(b); }
+  window.addEventListener('load', async function () {
+    var box = document.createElement('div');
+    box.id = 'selftest';
+    var tests = window.SAMPLE_TESTS || [], fn = window.sampleLogic, pass = 0, notes = [];
+    if (typeof fn !== 'function' || !tests.length) {
+      box.dataset.result = 'fail';
+      box.textContent = 'Self-test: the page has no sampleLogic or SAMPLE_TESTS';
+    } else {
+      for (var i = 0; i < tests.length; i++) {
+        var t = tests[i];
+        try {
+          var got = await fn(t.input);
+          if (eq(got, t.expect)) pass++;
+          else notes.push('check ' + (i + 1) + ': expected ' + JSON.stringify(t.expect) + ', got ' + JSON.stringify(got));
+        } catch (e) { notes.push('check ' + (i + 1) + ' threw: ' + e.message); }
+      }
+      box.dataset.result = (pass === tests.length && !errors.length) ? 'pass' : 'fail';
+      box.textContent = 'Self-test: ' + pass + ' of ' + tests.length + ' checks passed on the sample data'
+        + (notes.length ? ' (' + notes.join('; ') + ')' : '') + (errors.length ? ' Page errors: ' + errors.join('; ') : '');
+    }
+    box.style.cssText = 'font:12px/1.4 system-ui,sans-serif;color:#667;max-width:760px;margin:32px auto 16px;padding:10px 14px;border-top:1px solid #e3e3ea';
+    document.body.appendChild(box);
+  });
+})();
+</script></body>
+</html>
