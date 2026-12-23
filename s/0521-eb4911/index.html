@@ -1,0 +1,196 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Cotizador de viajes para camión volteo</title>
+<style>
+  :root { --accent:#1f8a4c; --yellow:#f5c518; --ink:#1d2421; --muted:#5d6b64; --line:#e3e8e5; }
+  * { box-sizing:border-box; }
+  body { margin:0; font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,Helvetica,Arial,sans-serif; color:var(--ink); background:#fafbf8; line-height:1.5; }
+  main { max-width:760px; margin:0 auto; padding:28px 18px 40px; }
+  h1 { font-size:1.6rem; margin:0 0 6px; border-left:6px solid var(--yellow); padding-left:12px; }
+  .sub { color:var(--muted); margin:0 0 26px; }
+  .card { background:#fff; border:1px solid var(--line); border-radius:12px; padding:20px; margin-bottom:20px; }
+  .grid { display:grid; grid-template-columns:1fr 1fr; gap:14px; }
+  @media (max-width:560px){ .grid { grid-template-columns:1fr; } }
+  label { display:block; font-size:.88rem; color:var(--muted); margin-bottom:4px; }
+  input, select { width:100%; padding:10px 12px; font-size:1rem; border:1px solid #cfd8d3; border-radius:8px; background:#fff; }
+  .modes { display:flex; gap:10px; margin:16px 0 4px; flex-wrap:wrap; }
+  .modes label { display:flex; align-items:center; gap:6px; color:var(--ink); font-size:1rem; border:1px solid var(--line); padding:8px 12px; border-radius:8px; cursor:pointer; margin:0; }
+  .modes input { width:auto; }
+  button { margin-top:18px; width:100%; padding:13px; font-size:1.05rem; font-weight:600; color:#fff; background:var(--accent); border:0; border-radius:10px; cursor:pointer; }
+  table { width:100%; border-collapse:collapse; }
+  td { padding:8px 0; border-bottom:1px solid var(--line); }
+  td.n { text-align:right; white-space:nowrap; }
+  tr.tot td { font-weight:700; font-size:1.15rem; border-bottom:0; color:var(--accent); }
+  .meta { color:var(--muted); font-size:.9rem; margin-bottom:10px; }
+  .err { color:#b3261e; font-weight:600; }
+  h2 { font-size:1.15rem; margin:0 0 12px; }
+  ol { padding-left:20px; margin:0; } li { margin-bottom:6px; }
+  footer { text-align:center; color:var(--muted); font-size:.85rem; margin-top:30px; }
+  #matbox { display:none; }
+</style>
+</head>
+<body>
+<main>
+  <h1>Cotización de viaje del camión volteo según kilómetros y combustible del día</h1>
+  <p class="sub">A working sample on made-up data. The real build connects to your web system (PHP + base de datos), Google Maps for distances and WhatsApp for sending the quote.</p>
+
+  <div class="card">
+    <div class="grid">
+      <div><label for="km1">Km base → mina</label><input id="km1" type="number" step="any" value="15"></div>
+      <div><label for="km2">Km mina → obra</label><input id="km2" type="number" step="any" value="25"></div>
+      <div><label for="kmpg">Rendimiento (km por galón)</label><input id="kmpg" type="number" step="any" value="8"></div>
+      <div><label for="fuel">Gasoil hoy (RD$ por galón)</label><input id="fuel" type="number" step="any" value="290"></div>
+      <div><label for="tolls">Peajes (RD$)</label><input id="tolls" type="number" step="any" value="200"></div>
+      <div><label for="driver">Chofer (RD$)</label><input id="driver" type="number" step="any" value="1500"></div>
+      <div><label for="diet">Dieta (RD$)</label><input id="diet" type="number" step="any" value="300"></div>
+      <div><label for="margin">Ganancia (%)</label><input id="margin" type="number" step="any" value="20"></div>
+    </div>
+    <div class="modes">
+      <label><input type="radio" name="mode" value="flete" checked> Solo flete</label>
+      <label><input type="radio" name="mode" value="material"> Con material incluido</label>
+    </div>
+    <div id="matbox" class="grid" style="margin-top:12px">
+      <div><label for="mat">Material</label>
+        <select id="mat"><option value="grava">Grava (RD$900/m³)</option><option value="arena">Arena (RD$1,100/m³)</option><option value="relleno">Relleno (RD$450/m³)</option></select></div>
+      <div><label for="m3">Metros cúbicos</label><input id="m3" type="number" step="any" value="12"></div>
+    </div>
+    <button id="run">Calcular cotización</button>
+  </div>
+
+  <div class="card" id="out"><p class="meta">Presione "Calcular cotización".</p></div>
+
+  <div class="card">
+    <h2>How the real build works</h2>
+    <ol>
+      <li>Se elige el cliente y la obra; Google Maps calcula los km base → mina → obra.</li>
+      <li>El precio del gasoil del día, peajes, chofer, dieta y ganancia se guardan en la base de datos (PHP + MySQL) y se pueden cambiar desde el celular.</li>
+      <li>La cotización aceptada pasa a pedido y aparece en la agenda de viajes.</li>
+      <li>Se genera el PDF (cotización o conduce con firma y sello) y se comparte por WhatsApp.</li>
+    </ol>
+  </div>
+
+  <footer>Sample by Merchient</footer>
+</main>
+
+<script>
+window.sampleLogic = function (input) {
+  var PRICES = { grava: 900, arena: 1100, relleno: 450 };
+  function r2(x) { return Math.round(x * 100) / 100; }
+  var kmpg = Number(input.km_por_galon);
+  if (!(kmpg > 0)) return { error: "El rendimiento (km por galón) debe ser mayor que 0." };
+  var k1 = Number(input.km_base_mina), k2 = Number(input.km_mina_obra);
+  if (!(k1 >= 0) || !(k2 >= 0)) return { error: "Los kilómetros no pueden ser negativos." };
+  var modo = input.modo === "material" ? "material" : "flete";
+  var totalKm = (k1 + k2) * 2;
+  var fuelCost = r2(totalKm / kmpg * Number(input.precio_gasoil));
+  var lineas = [
+    { concepto: "Combustible", monto: fuelCost },
+    { concepto: "Peajes", monto: r2(Number(input.peajes) || 0) },
+    { concepto: "Chofer", monto: r2(Number(input.chofer) || 0) },
+    { concepto: "Dieta", monto: r2(Number(input.dieta) || 0) }
+  ];
+  if (modo === "material") {
+    var m3 = Number(input.metros_cubicos);
+    var p = PRICES[input.material];
+    if (!p) return { error: "Material no reconocido." };
+    if (!(m3 > 0)) return { error: "Indique los metros cúbicos del material." };
+    lineas.push({ concepto: "Material (" + input.material + ", " + m3 + " m³)", monto: r2(m3 * p) });
+  }
+  var subtotal = 0;
+  lineas.forEach(function (l) { subtotal += l.monto; });
+  subtotal = r2(subtotal);
+  var ganancia = r2(subtotal * (Number(input.ganancia_pct) || 0) / 100);
+  return {
+    modo: modo,
+    total_km: totalKm,
+    galones: r2(totalKm / kmpg),
+    lineas: lineas,
+    subtotal: subtotal,
+    ganancia: ganancia,
+    total: r2(subtotal + ganancia)
+  };
+};
+
+window.SAMPLE_TESTS = [
+  { input: { km_base_mina: 15, km_mina_obra: 25, km_por_galon: 8, precio_gasoil: 290, peajes: 200, chofer: 1500, dieta: 300, ganancia_pct: 20, modo: "flete" },
+    expect: { modo: "flete", total_km: 80, galones: 10,
+      lineas: [ { concepto: "Combustible", monto: 2900 }, { concepto: "Peajes", monto: 200 }, { concepto: "Chofer", monto: 1500 }, { concepto: "Dieta", monto: 300 } ],
+      subtotal: 4900, ganancia: 980, total: 5880 } },
+  { input: { km_base_mina: 10, km_mina_obra: 30, km_por_galon: 8, precio_gasoil: 290, peajes: 0, chofer: 1500, dieta: 300, ganancia_pct: 15, modo: "material", material: "grava", metros_cubicos: 12 },
+    expect: { modo: "material", total_km: 80, galones: 10,
+      lineas: [ { concepto: "Combustible", monto: 2900 }, { concepto: "Peajes", monto: 0 }, { concepto: "Chofer", monto: 1500 }, { concepto: "Dieta", monto: 300 }, { concepto: "Material (grava, 12 m³)", monto: 10800 } ],
+      subtotal: 15500, ganancia: 2325, total: 17825 } },
+  { input: { km_base_mina: 12, km_mina_obra: 20, km_por_galon: 7, precio_gasoil: 290, peajes: 150, chofer: 1200, dieta: 0, ganancia_pct: 10, modo: "flete" },
+    expect: { modo: "flete", total_km: 64, galones: 9.14,
+      lineas: [ { concepto: "Combustible", monto: 2651.43 }, { concepto: "Peajes", monto: 150 }, { concepto: "Chofer", monto: 1200 }, { concepto: "Dieta", monto: 0 } ],
+      subtotal: 4001.43, ganancia: 400.14, total: 4401.57 } },
+  { input: { km_base_mina: 15, km_mina_obra: 25, km_por_galon: 0, precio_gasoil: 290, peajes: 200, chofer: 1500, dieta: 300, ganancia_pct: 20, modo: "flete" },
+    expect: { error: "El rendimiento (km por galón) debe ser mayor que 0." } },
+  { input: { km_base_mina: 15, km_mina_obra: 25, km_por_galon: 8, precio_gasoil: 290, peajes: 200, chofer: 1500, dieta: 300, ganancia_pct: 20, modo: "material", material: "arena", metros_cubicos: 0 },
+    expect: { error: "Indique los metros cúbicos del material." } }
+];
+
+(function () {
+  function $(id) { return document.getElementById(id); }
+  function money(n) { return "RD$" + n.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 }); }
+  function esc(s) { return String(s).replace(/[&<>"]/g, function (c) { return { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]; }); }
+  function mode() { return document.querySelector('input[name="mode"]:checked').value; }
+  function toggle() { $("matbox").style.display = mode() === "material" ? "grid" : "none"; }
+  document.querySelectorAll('input[name="mode"]').forEach(function (r) { r.addEventListener("change", toggle); });
+  function run() {
+    var input = {
+      km_base_mina: parseFloat($("km1").value), km_mina_obra: parseFloat($("km2").value),
+      km_por_galon: parseFloat($("kmpg").value), precio_gasoil: parseFloat($("fuel").value),
+      peajes: parseFloat($("tolls").value), chofer: parseFloat($("driver").value),
+      dieta: parseFloat($("diet").value), ganancia_pct: parseFloat($("margin").value), modo: mode()
+    };
+    if (input.modo === "material") { input.material = $("mat").value; input.metros_cubicos = parseFloat($("m3").value); }
+    var r = window.sampleLogic(input);
+    var out = $("out");
+    if (r.error) { out.innerHTML = '<p class="err">' + esc(r.error) + '</p>'; return; }
+    var h = '<h2>Cotización — ' + (r.modo === "material" ? "con material incluido" : "solo flete") + '</h2>';
+    h += '<p class="meta">Ida y vuelta: ' + r.total_km + ' km · ' + r.galones + ' galones</p><table>';
+    r.lineas.forEach(function (l) { h += '<tr><td>' + esc(l.concepto) + '</td><td class="n">' + money(l.monto) + '</td></tr>'; });
+    h += '<tr><td>Subtotal costos</td><td class="n">' + money(r.subtotal) + '</td></tr>';
+    h += '<tr><td>Ganancia</td><td class="n">' + money(r.ganancia) + '</td></tr>';
+    h += '<tr class="tot"><td>Total a cobrar</td><td class="n">' + money(r.total) + '</td></tr></table>';
+    out.innerHTML = h;
+  }
+  $("run").addEventListener("click", run);
+  toggle(); run();
+})();
+</script>
+<!-- factory-selftest --><script>/* factory-selftest: runs the sample's own checks in the browser. The checker reads #selftest. */
+(function () {
+  var errors = [];
+  window.addEventListener('error', function (e) { errors.push(String(e.message || e)); });
+  function eq(a, b) { return JSON.stringify(a) === JSON.stringify(b); }
+  window.addEventListener('load', async function () {
+    var box = document.createElement('div');
+    box.id = 'selftest';
+    var tests = window.SAMPLE_TESTS || [], fn = window.sampleLogic, pass = 0, notes = [];
+    if (typeof fn !== 'function' || !tests.length) {
+      box.dataset.result = 'fail';
+      box.textContent = 'Self-test: the page has no sampleLogic or SAMPLE_TESTS';
+    } else {
+      for (var i = 0; i < tests.length; i++) {
+        var t = tests[i];
+        try {
+          var got = await fn(t.input);
+          if (eq(got, t.expect)) pass++;
+          else notes.push('check ' + (i + 1) + ': expected ' + JSON.stringify(t.expect) + ', got ' + JSON.stringify(got));
+        } catch (e) { notes.push('check ' + (i + 1) + ' threw: ' + e.message); }
+      }
+      box.dataset.result = (pass === tests.length && !errors.length) ? 'pass' : 'fail';
+      box.textContent = 'Self-test: ' + pass + ' of ' + tests.length + ' checks passed on the sample data'
+        + (notes.length ? ' (' + notes.join('; ') + ')' : '') + (errors.length ? ' Page errors: ' + errors.join('; ') : '');
+    }
+    box.style.cssText = 'font:12px/1.4 system-ui,sans-serif;color:#667;max-width:760px;margin:32px auto 16px;padding:10px 14px;border-top:1px solid #e3e3ea';
+    document.body.appendChild(box);
+  });
+})();
+</script></body>
+</html>
