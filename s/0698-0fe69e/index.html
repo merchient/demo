@@ -1,0 +1,224 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Amazon Ads bid agent – sample</title>
+<style>
+  :root { --accent: #d9730d; --ink: #1f2328; --muted: #656d76; --line: #e3e6ea; }
+  * { box-sizing: border-box; }
+  body { margin: 0; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif; color: var(--ink); background: #fafaf9; line-height: 1.5; }
+  main { max-width: 760px; margin: 0 auto; padding: 32px 20px 48px; }
+  h1 { font-size: 1.6rem; margin: 0 0 6px; }
+  .sub { color: var(--muted); margin: 0 0 28px; }
+  h2 { font-size: 1.1rem; margin: 32px 0 12px; }
+  .card { background: #fff; border: 1px solid var(--line); border-radius: 10px; padding: 18px; }
+  label { font-size: .9rem; color: var(--muted); }
+  input { font: inherit; padding: 6px 8px; border: 1px solid var(--line); border-radius: 6px; width: 100%; }
+  table { width: 100%; border-collapse: collapse; font-size: .92rem; }
+  th, td { text-align: left; padding: 6px 4px; border-bottom: 1px solid var(--line); vertical-align: middle; }
+  th { color: var(--muted); font-weight: 600; font-size: .82rem; }
+  .scroll { overflow-x: auto; }
+  .row { display: flex; gap: 12px; align-items: end; flex-wrap: wrap; margin-bottom: 14px; }
+  .row > div { width: 140px; }
+  button { font: inherit; border: 0; border-radius: 6px; padding: 9px 18px; cursor: pointer; }
+  .primary { background: var(--accent); color: #fff; font-weight: 600; }
+  .ghost { background: #f1f2f4; color: var(--ink); }
+  .actions { display: flex; gap: 10px; margin-top: 14px; }
+  .tag { display: inline-block; padding: 1px 8px; border-radius: 99px; font-size: .8rem; font-weight: 600; }
+  .raise { background: #e6f4ea; color: #1e7b34; }
+  .lower { background: #fdeaea; color: #b42318; }
+  .hold { background: #eef0f3; color: #4b5563; }
+  .report { background: #fff8f1; border-left: 4px solid var(--accent); padding: 12px 14px; border-radius: 6px; margin-top: 14px; }
+  .del { background: none; color: var(--muted); padding: 2px 6px; }
+  ol li { margin-bottom: 6px; }
+  footer { margin-top: 40px; color: var(--muted); font-size: .85rem; text-align: center; }
+  td input { min-width: 70px; }
+</style>
+</head>
+<body>
+<main>
+  <h1>AI agent that manages Amazon Ads bids against your target ACOS</h1>
+  <p class="sub">A working sample on made-up data. The real build connects to the Amazon Ads API and Claude.</p>
+
+  <div class="card">
+    <div class="row">
+      <div><label for="target">Target ACOS (%)</label><input id="target" type="number" value="30" min="1"></div>
+    </div>
+    <div class="scroll">
+      <table>
+        <thead><tr><th>Keyword / target</th><th>Spend ($)</th><th>Sales ($)</th><th>Clicks</th><th>Current bid ($)</th><th></th></tr></thead>
+        <tbody id="rows"></tbody>
+      </table>
+    </div>
+    <div class="actions">
+      <button class="primary" id="run">Run agent</button>
+      <button class="ghost" id="add">Add row</button>
+    </div>
+  </div>
+
+  <h2>What the agent would do</h2>
+  <div class="card" id="out"><span style="color:var(--muted)">Press Run agent.</span></div>
+
+  <h2>How the real build works</h2>
+  <ol>
+    <li>Pull daily keyword and target reports for Sponsored Products, Brands and Display campaigns from the Amazon Ads API.</li>
+    <li>Apply bid rules like the ones above (target ACOS, data thresholds, max change per day) to every keyword.</li>
+    <li>Claude reviews the changes, flags outliers and writes the plain-English performance report.</li>
+    <li>Approved bid changes are pushed back through the Amazon Ads API, with a log of every change.</li>
+    <li>A weekly summary (spend, sales, ACOS trend, changes made) is sent by email or Slack.</li>
+  </ol>
+
+  <footer>Sample by Merchient</footer>
+</main>
+
+<script>
+window.sampleLogic = function (input) {
+  var target = Number(input.targetAcos);
+  var rows = input.rows || [];
+  function r2(x) { return Math.round(x * 100) / 100; }
+  function r1(x) { return Math.round(x * 10) / 10; }
+  var totSpend = 0, totSales = 0, raised = 0, lowered = 0, held = 0;
+  var bids = rows.map(function (k) {
+    var spend = Number(k.spend), sales = Number(k.sales), clicks = Number(k.clicks), bid = Number(k.bid);
+    totSpend += spend; totSales += sales;
+    var acos = sales > 0 ? spend / sales * 100 : null;
+    var action = "hold", newBid = bid, reason;
+    if (clicks < 10) {
+      reason = "Under 10 clicks, wait for data";
+    } else if (acos === null) {
+      if (clicks >= 20) { action = "lower"; newBid = bid * 0.7; reason = "No sales after 20+ clicks"; }
+      else { reason = "No sales yet, keep watching"; }
+    } else if (acos > target * 1.2) {
+      action = "lower"; newBid = Math.max(bid * target / acos, bid * 0.7); reason = "ACOS above target";
+    } else if (acos < target * 0.8) {
+      action = "raise"; newBid = bid * 1.15; reason = "ACOS well under target, room to scale";
+    } else {
+      reason = "ACOS near target";
+    }
+    newBid = Math.max(r2(newBid), 0.02);
+    if (action === "raise") raised++; else if (action === "lower") lowered++; else held++;
+    return { keyword: k.keyword, acos: acos === null ? null : r1(acos), action: action, oldBid: r2(bid), newBid: newBid, reason: reason };
+  });
+  var totAcos = totSales > 0 ? r1(totSpend / totSales * 100) : null;
+  var summary = "Spend $" + totSpend.toFixed(2) + ", sales $" + totSales.toFixed(2) + ", ACOS " +
+    (totAcos === null ? "n/a" : totAcos.toFixed(1) + "%") + " vs target " + target + "%. Raised " +
+    raised + ", lowered " + lowered + ", held " + held + ".";
+  return { bids: bids, report: { spend: r2(totSpend), sales: r2(totSales), acos: totAcos, raised: raised, lowered: lowered, held: held, summary: summary } };
+};
+
+window.SAMPLE_TESTS = [
+  {
+    input: { targetAcos: 30, rows: [
+      { keyword: "bamboo cutting board", spend: 50, sales: 100, clicks: 40, bid: 1.00 },
+      { keyword: "wooden serving tray", spend: 20, sales: 100, clicks: 30, bid: 0.80 },
+      { keyword: "kitchen board set", spend: 30, sales: 100, clicks: 25, bid: 1.20 },
+      { keyword: "cheap chopping block", spend: 15, sales: 0, clicks: 25, bid: 0.50 },
+      { keyword: "board oil", spend: 3, sales: 0, clicks: 5, bid: 0.60 }
+    ] },
+    expect: {
+      bids: [
+        { keyword: "bamboo cutting board", acos: 50, action: "lower", oldBid: 1, newBid: 0.7, reason: "ACOS above target" },
+        { keyword: "wooden serving tray", acos: 20, action: "raise", oldBid: 0.8, newBid: 0.92, reason: "ACOS well under target, room to scale" },
+        { keyword: "kitchen board set", acos: 30, action: "hold", oldBid: 1.2, newBid: 1.2, reason: "ACOS near target" },
+        { keyword: "cheap chopping block", acos: null, action: "lower", oldBid: 0.5, newBid: 0.35, reason: "No sales after 20+ clicks" },
+        { keyword: "board oil", acos: null, action: "hold", oldBid: 0.6, newBid: 0.6, reason: "Under 10 clicks, wait for data" }
+      ],
+      report: { spend: 118, sales: 300, acos: 39.3, raised: 1, lowered: 2, held: 2,
+        summary: "Spend $118.00, sales $300.00, ACOS 39.3% vs target 30%. Raised 1, lowered 2, held 2." }
+    }
+  },
+  {
+    input: { targetAcos: 30, rows: [ { keyword: "end grain board", spend: 40, sales: 100, clicks: 50, bid: 1.00 } ] },
+    expect: {
+      bids: [ { keyword: "end grain board", acos: 40, action: "lower", oldBid: 1, newBid: 0.75, reason: "ACOS above target" } ],
+      report: { spend: 40, sales: 100, acos: 40, raised: 0, lowered: 1, held: 0,
+        summary: "Spend $40.00, sales $100.00, ACOS 40.0% vs target 30%. Raised 0, lowered 1, held 0." }
+    }
+  },
+  {
+    input: { targetAcos: 25, rows: [ { keyword: "gift board", spend: 4, sales: 0, clicks: 15, bid: 0.40 } ] },
+    expect: {
+      bids: [ { keyword: "gift board", acos: null, action: "hold", oldBid: 0.4, newBid: 0.4, reason: "No sales yet, keep watching" } ],
+      report: { spend: 4, sales: 0, acos: null, raised: 0, lowered: 0, held: 1,
+        summary: "Spend $4.00, sales $0.00, ACOS n/a vs target 25%. Raised 0, lowered 0, held 1." }
+    }
+  },
+  {
+    input: { targetAcos: 30, rows: [] },
+    expect: {
+      bids: [],
+      report: { spend: 0, sales: 0, acos: null, raised: 0, lowered: 0, held: 0,
+        summary: "Spend $0.00, sales $0.00, ACOS n/a vs target 30%. Raised 0, lowered 0, held 0." }
+    }
+  }
+];
+
+(function () {
+  var tbody = document.getElementById("rows");
+  function esc(s) { return String(s).replace(/[&<>"]/g, function (c) { return { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]; }); }
+  function addRow(k) {
+    var tr = document.createElement("tr");
+    tr.innerHTML = '<td><input data-f="keyword" value="' + esc(k.keyword) + '"></td>' +
+      '<td><input data-f="spend" type="number" step="0.01" value="' + k.spend + '"></td>' +
+      '<td><input data-f="sales" type="number" step="0.01" value="' + k.sales + '"></td>' +
+      '<td><input data-f="clicks" type="number" value="' + k.clicks + '"></td>' +
+      '<td><input data-f="bid" type="number" step="0.01" value="' + k.bid + '"></td>' +
+      '<td><button class="del" title="Remove">✕</button></td>';
+    tr.querySelector(".del").onclick = function () { tr.remove(); };
+    tbody.appendChild(tr);
+  }
+  window.SAMPLE_TESTS[0].input.rows.forEach(addRow);
+  document.getElementById("add").onclick = function () { addRow({ keyword: "new keyword", spend: 0, sales: 0, clicks: 0, bid: 0.5 }); };
+
+  function run() {
+    var rows = Array.prototype.map.call(tbody.querySelectorAll("tr"), function (tr) {
+      var o = {};
+      tr.querySelectorAll("input").forEach(function (i) { o[i.dataset.f] = i.dataset.f === "keyword" ? i.value : Number(i.value) || 0; });
+      return o;
+    });
+    var res = window.sampleLogic({ targetAcos: Number(document.getElementById("target").value) || 30, rows: rows });
+    var html = '<div class="scroll"><table><thead><tr><th>Keyword</th><th>ACOS</th><th>Action</th><th>Bid</th><th>Why</th></tr></thead><tbody>';
+    res.bids.forEach(function (b) {
+      html += "<tr><td>" + esc(b.keyword) + "</td><td>" + (b.acos === null ? "–" : b.acos + "%") + '</td><td><span class="tag ' + b.action + '">' + b.action +
+        "</span></td><td>$" + b.oldBid.toFixed(2) + " → <b>$" + b.newBid.toFixed(2) + "</b></td><td>" + esc(b.reason) + "</td></tr>";
+    });
+    html += "</tbody></table></div>";
+    html += '<div class="report"><b>Performance report</b><br>' + esc(res.report.summary) + "</div>";
+    document.getElementById("out").innerHTML = html;
+  }
+  document.getElementById("run").onclick = run;
+  run();
+})();
+</script>
+<!-- factory-selftest --><script>/* factory-selftest: runs the sample's own checks in the browser. The checker reads #selftest. */
+(function () {
+  var errors = [];
+  window.addEventListener('error', function (e) { errors.push(String(e.message || e)); });
+  function eq(a, b) { return JSON.stringify(a) === JSON.stringify(b); }
+  window.addEventListener('load', async function () {
+    var box = document.createElement('div');
+    box.id = 'selftest';
+    var tests = window.SAMPLE_TESTS || [], fn = window.sampleLogic, pass = 0, notes = [];
+    if (typeof fn !== 'function' || !tests.length) {
+      box.dataset.result = 'fail';
+      box.textContent = 'Self-test: the page has no sampleLogic or SAMPLE_TESTS';
+    } else {
+      for (var i = 0; i < tests.length; i++) {
+        var t = tests[i];
+        try {
+          var got = await fn(t.input);
+          if (eq(got, t.expect)) pass++;
+          else notes.push('check ' + (i + 1) + ': expected ' + JSON.stringify(t.expect) + ', got ' + JSON.stringify(got));
+        } catch (e) { notes.push('check ' + (i + 1) + ' threw: ' + e.message); }
+      }
+      box.dataset.result = (pass === tests.length && !errors.length) ? 'pass' : 'fail';
+      box.textContent = 'Self-test: ' + pass + ' of ' + tests.length + ' checks passed on the sample data'
+        + (notes.length ? ' (' + notes.join('; ') + ')' : '') + (errors.length ? ' Page errors: ' + errors.join('; ') : '');
+    }
+    box.style.cssText = 'font:12px/1.4 system-ui,sans-serif;color:#667;max-width:760px;margin:32px auto 16px;padding:10px 14px;border-top:1px solid #e3e3ea';
+    document.body.appendChild(box);
+  });
+})();
+</script></body>
+</html>
