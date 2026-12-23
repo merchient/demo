@@ -1,0 +1,351 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Employee / member data dashboard: add, view, edit, delete</title>
+<style>
+  :root { --accent: #2f6f62; --line: #e3e6e8; --muted: #6b7378; --bg: #f7f8f8; --err: #a33a2b; }
+  * { box-sizing: border-box; }
+  body { margin: 0; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif; color: #1f2428; background: var(--bg); line-height: 1.5; }
+  main { max-width: 760px; margin: 0 auto; padding: 32px 18px 48px; }
+  h1 { font-size: 1.55rem; margin: 0 0 6px; }
+  h2 { font-size: 1.1rem; margin: 0 0 12px; }
+  .lead { color: var(--muted); margin: 0 0 28px; }
+  .card { background: #fff; border: 1px solid var(--line); border-radius: 10px; padding: 18px; margin-bottom: 20px; }
+  .stats { display: flex; gap: 12px; margin-bottom: 16px; flex-wrap: wrap; }
+  .stat { flex: 1; min-width: 110px; background: var(--bg); border-radius: 8px; padding: 10px 12px; }
+  .stat b { display: block; font-size: 1.3rem; color: var(--accent); }
+  .stat span { font-size: .82rem; color: var(--muted); }
+  input, select { font: inherit; padding: 8px 10px; border: 1px solid #cfd4d7; border-radius: 6px; width: 100%; background: #fff; }
+  input:focus, select:focus { outline: 2px solid var(--accent); outline-offset: 0; border-color: var(--accent); }
+  label { font-size: .85rem; color: var(--muted); display: block; margin-bottom: 4px; }
+  .grid { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+  .row-actions { display: flex; gap: 10px; margin-top: 14px; flex-wrap: wrap; }
+  button { font: inherit; border: 1px solid var(--accent); background: var(--accent); color: #fff; border-radius: 6px; padding: 8px 14px; cursor: pointer; }
+  button.ghost { background: #fff; color: var(--accent); }
+  button.danger { background: #fff; color: var(--err); border-color: #e0b7b0; }
+  button.small { padding: 4px 10px; font-size: .85rem; }
+  table { width: 100%; border-collapse: collapse; font-size: .92rem; }
+  th, td { text-align: left; padding: 9px 6px; border-bottom: 1px solid var(--line); vertical-align: top; }
+  th { font-size: .8rem; color: var(--muted); font-weight: 600; text-transform: uppercase; letter-spacing: .03em; }
+  .badge { display: inline-block; font-size: .78rem; padding: 1px 8px; border-radius: 99px; background: #e4f1ee; color: var(--accent); }
+  .badge.off { background: #eef0f1; color: var(--muted); }
+  .acts { white-space: nowrap; }
+  .acts button + button { margin-left: 6px; }
+  .msg { padding: 10px 12px; border-radius: 6px; margin-bottom: 14px; font-size: .92rem; background: #e4f1ee; color: var(--accent); }
+  .msg.bad { background: #f8e9e6; color: var(--err); }
+  .empty { color: var(--muted); padding: 14px 0; }
+  pre { background: #1f2428; color: #e6ecef; padding: 12px; border-radius: 8px; overflow: auto; font-size: .8rem; max-height: 260px; margin: 0; }
+  ol { padding-left: 20px; margin: 0; }
+  ol li { margin-bottom: 6px; }
+  footer { text-align: center; color: var(--muted); font-size: .85rem; margin-top: 30px; }
+  @media (max-width: 600px) {
+    .grid { grid-template-columns: 1fr; }
+    thead { display: none; }
+    table, tbody, tr, td { display: block; width: 100%; }
+    tr { border: 1px solid var(--line); border-radius: 8px; padding: 8px 10px; margin-bottom: 10px; }
+    td { border: none; padding: 3px 0; }
+    td[data-k]::before { content: attr(data-k) ": "; color: var(--muted); font-size: .8rem; }
+    .acts { padding-top: 8px; }
+  }
+</style>
+</head>
+<body>
+<main>
+  <h1>Manage employee or member data from one dashboard: add, view, edit, delete and search</h1>
+  <p class="lead">A working sample on made-up data. The real build connects to your own web app and database (for example Airtable, MySQL or PostgreSQL).</p>
+
+  <section class="card">
+    <h2>Dashboard</h2>
+    <div class="stats">
+      <div class="stat"><b id="sTotal">0</b><span>Total records</span></div>
+      <div class="stat"><b id="sActive">0</b><span>Active</span></div>
+      <div class="stat"><b id="sShown">0</b><span>Shown by search</span></div>
+    </div>
+    <div id="msg" class="msg" style="display:none"></div>
+    <label for="q">Search (name, email, department, role, status, ID)</label>
+    <input id="q" type="search" placeholder="e.g. finance">
+    <div style="overflow-x:auto; margin-top:14px">
+      <table>
+        <thead><tr><th>ID</th><th>Name</th><th>Email</th><th>Department</th><th>Role</th><th>Status</th><th></th></tr></thead>
+        <tbody id="rows"></tbody>
+      </table>
+    </div>
+    <div id="empty" class="empty" style="display:none">No records match this search.</div>
+  </section>
+
+  <section class="card">
+    <h2 id="formTitle">Add a record</h2>
+    <div class="grid">
+      <div><label for="fName">Full name</label><input id="fName" value="Dewi Anggraini"></div>
+      <div><label for="fEmail">Email</label><input id="fEmail" value="dewi@example.com"></div>
+      <div><label for="fDept">Department</label><input id="fDept" value="HR"></div>
+      <div><label for="fRole">Role</label><input id="fRole" value="Recruiter"></div>
+      <div><label for="fStatus">Status</label>
+        <select id="fStatus"><option>Active</option><option>Inactive</option></select></div>
+    </div>
+    <div class="row-actions">
+      <button id="save">Run: add record</button>
+      <button id="cancel" class="ghost" style="display:none">Cancel edit</button>
+      <button id="reset" class="ghost">Reset sample data</button>
+    </div>
+  </section>
+
+  <section class="card">
+    <h2>What the system did on the last action</h2>
+    <pre id="out">(run an action)</pre>
+  </section>
+
+  <section class="card">
+    <h2>How the real build works</h2>
+    <ol>
+      <li>Records live in a database table (Airtable, MySQL or PostgreSQL) with ID, name, email, department, role and status.</li>
+      <li>A small backend checks every add and edit the same way as here: name required, valid email, no duplicate emails.</li>
+      <li>The dashboard reads from the database, with search and filters, and works on desktop and phone.</li>
+      <li>Admin login protects the dashboard; deletes ask for confirmation and can be logged.</li>
+      <li>Optional: CSV import/export so existing spreadsheets move in without retyping.</li>
+    </ol>
+  </section>
+
+  <footer>Sample by Merchient</footer>
+</main>
+
+<script>
+(function () {
+  var FIELDS = ["name", "email", "department", "role", "status"];
+  var EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+
+  function clean(r) {
+    return {
+      id: String(r.id || ""),
+      name: String(r.name || "").trim(),
+      email: String(r.email || "").trim().toLowerCase(),
+      department: String(r.department || "").trim() || "General",
+      role: String(r.role || "").trim(),
+      status: r.status === "Inactive" ? "Inactive" : "Active"
+    };
+  }
+
+  function validate(rec, all, selfId) {
+    if (!rec.name) return "Name is required.";
+    if (!EMAIL_RE.test(rec.email)) return "Email is not valid.";
+    for (var i = 0; i < all.length; i++) {
+      if (all[i].id !== selfId && String(all[i].email).toLowerCase() === rec.email) {
+        return "Email already used by " + all[i].id + ".";
+      }
+    }
+    return null;
+  }
+
+  function nextId(all) {
+    var max = 0;
+    all.forEach(function (r) {
+      var n = parseInt(String(r.id).replace(/\D/g, ""), 10);
+      if (!isNaN(n) && n > max) max = n;
+    });
+    var s = String(max + 1);
+    while (s.length < 3) s = "0" + s;
+    return "EMP-" + s;
+  }
+
+  // Pure CRUD + search step: (records, action, query) -> new state
+  window.sampleLogic = function (input) {
+    var records = JSON.parse(JSON.stringify(input.records || []));
+    var action = input.action || { type: "none" };
+    var query = String(input.query || "").trim().toLowerCase();
+    var ok = true, message = "No changes.";
+    var next = records;
+
+    if (action.type === "add") {
+      var rec = clean(action.record || {});
+      var err = validate(rec, records, null);
+      if (err) { ok = false; message = err; }
+      else {
+        rec.id = nextId(records);
+        next = records.concat([rec]);
+        message = "Added " + rec.id + " " + rec.name + ".";
+      }
+    } else if (action.type === "edit") {
+      var idx = records.findIndex(function (r) { return r.id === action.id; });
+      if (idx < 0) { ok = false; message = "No record with id " + action.id + "."; }
+      else {
+        var merged = Object.assign({}, records[idx], action.changes || {});
+        merged.id = records[idx].id;
+        merged = clean(merged);
+        var e2 = validate(merged, records, merged.id);
+        if (e2) { ok = false; message = e2; }
+        else {
+          next = records.slice();
+          next[idx] = merged;
+          message = "Updated " + merged.id + " " + merged.name + ".";
+        }
+      }
+    } else if (action.type === "delete") {
+      var di = records.findIndex(function (r) { return r.id === action.id; });
+      if (di < 0) { ok = false; message = "No record with id " + action.id + "."; }
+      else {
+        message = "Deleted " + records[di].id + " " + records[di].name + ".";
+        next = records.filter(function (_, i) { return i !== di; });
+      }
+    }
+
+    var visible = next.filter(function (r) {
+      if (!query) return true;
+      var hay = [r.id].concat(FIELDS.map(function (f) { return r[f]; })).join(" ").toLowerCase();
+      return hay.indexOf(query) !== -1;
+    }).map(function (r) { return r.id; });
+
+    return {
+      ok: ok,
+      message: message,
+      records: next,
+      visible: visible,
+      counts: {
+        total: next.length,
+        active: next.filter(function (r) { return r.status === "Active"; }).length
+      }
+    };
+  };
+
+  var E1 = { id: "EMP-001", name: "Ana Putri", email: "ana@example.com", department: "Finance", role: "Accountant", status: "Active" };
+  var E2 = { id: "EMP-002", name: "Budi Santoso", email: "budi@example.com", department: "Operations", role: "Supervisor", status: "Active" };
+  var E3 = { id: "EMP-003", name: "Citra Lestari", email: "citra@example.com", department: "Finance", role: "Analyst", status: "Inactive" };
+  var BASE = [E1, E2, E3];
+  var E2off = { id: "EMP-002", name: "Budi Santoso", email: "budi@example.com", department: "Operations", role: "Supervisor", status: "Inactive" };
+  var E4 = { id: "EMP-004", name: "Dewi Anggraini", email: "dewi@example.com", department: "HR", role: "Recruiter", status: "Active" };
+
+  window.SAMPLE_TESTS = [
+    {
+      input: { records: BASE, action: { type: "add", record: { name: " Dewi Anggraini ", email: "Dewi@Example.com", department: "HR", role: "Recruiter" } }, query: "" },
+      expect: { ok: true, message: "Added EMP-004 Dewi Anggraini.", records: [E1, E2, E3, E4], visible: ["EMP-001", "EMP-002", "EMP-003", "EMP-004"], counts: { total: 4, active: 3 } }
+    },
+    {
+      input: { records: BASE, action: { type: "edit", id: "EMP-002", changes: { status: "Inactive" } }, query: "" },
+      expect: { ok: true, message: "Updated EMP-002 Budi Santoso.", records: [E1, E2off, E3], visible: ["EMP-001", "EMP-002", "EMP-003"], counts: { total: 3, active: 1 } }
+    },
+    {
+      input: { records: BASE, action: { type: "delete", id: "EMP-003" }, query: "finance" },
+      expect: { ok: true, message: "Deleted EMP-003 Citra Lestari.", records: [E1, E2], visible: ["EMP-001"], counts: { total: 2, active: 2 } }
+    },
+    {
+      input: { records: BASE, action: { type: "add", record: { name: "Eko Prasetyo", email: "ANA@example.com", department: "IT", role: "Support" } }, query: "" },
+      expect: { ok: false, message: "Email already used by EMP-001.", records: [E1, E2, E3], visible: ["EMP-001", "EMP-002", "EMP-003"], counts: { total: 3, active: 2 } }
+    },
+    {
+      input: { records: BASE, action: { type: "none" }, query: "ANALYST" },
+      expect: { ok: true, message: "No changes.", records: [E1, E2, E3], visible: ["EMP-003"], counts: { total: 3, active: 2 } }
+    },
+    {
+      input: { records: BASE, action: { type: "delete", id: "EMP-999" }, query: "" },
+      expect: { ok: false, message: "No record with id EMP-999.", records: [E1, E2, E3], visible: ["EMP-001", "EMP-002", "EMP-003"], counts: { total: 3, active: 2 } }
+    }
+  ];
+
+  // ---------- UI ----------
+  var state = JSON.parse(JSON.stringify(BASE));
+  var editingId = null;
+  function $(id) { return document.getElementById(id); }
+  function esc(s) { return String(s).replace(/[&<>"]/g, function (c) { return { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]; }); }
+
+  function run(action, showMsg) {
+    var res = window.sampleLogic({ records: state, action: action, query: $("q").value });
+    state = res.records;
+    render(res);
+    if (showMsg) {
+      var m = $("msg");
+      m.style.display = "block";
+      m.className = "msg" + (res.ok ? "" : " bad");
+      m.textContent = res.message;
+      $("out").textContent = JSON.stringify({ action: action, result: { ok: res.ok, message: res.message, counts: res.counts, visible: res.visible } }, null, 2);
+    }
+    return res;
+  }
+
+  function render(res) {
+    $("sTotal").textContent = res.counts.total;
+    $("sActive").textContent = res.counts.active;
+    $("sShown").textContent = res.visible.length;
+    var html = "";
+    res.records.forEach(function (r) {
+      if (res.visible.indexOf(r.id) === -1) return;
+      html += "<tr><td data-k='ID'>" + esc(r.id) + "</td><td data-k='Name'><b>" + esc(r.name) + "</b></td><td data-k='Email'>" + esc(r.email) +
+        "</td><td data-k='Department'>" + esc(r.department) + "</td><td data-k='Role'>" + esc(r.role) +
+        "</td><td data-k='Status'><span class='badge" + (r.status === "Active" ? "" : " off") + "'>" + r.status + "</span></td>" +
+        "<td class='acts'><button class='small ghost' data-edit='" + esc(r.id) + "'>Edit</button><button class='small danger' data-del='" + esc(r.id) + "'>Delete</button></td></tr>";
+    });
+    $("rows").innerHTML = html;
+    $("empty").style.display = res.visible.length ? "none" : "block";
+  }
+
+  function formValues() {
+    return { name: $("fName").value, email: $("fEmail").value, department: $("fDept").value, role: $("fRole").value, status: $("fStatus").value };
+  }
+  function setMode(id) {
+    editingId = id;
+    $("formTitle").textContent = id ? "Edit " + id : "Add a record";
+    $("save").textContent = id ? "Run: save changes" : "Run: add record";
+    $("cancel").style.display = id ? "inline-block" : "none";
+  }
+
+  $("save").addEventListener("click", function () {
+    var res = editingId
+      ? run({ type: "edit", id: editingId, changes: formValues() }, true)
+      : run({ type: "add", record: formValues() }, true);
+    if (res.ok) setMode(null);
+  });
+  $("cancel").addEventListener("click", function () { setMode(null); });
+  $("reset").addEventListener("click", function () {
+    state = JSON.parse(JSON.stringify(BASE)); setMode(null); $("q").value = "";
+    run({ type: "none" }, true);
+  });
+  $("q").addEventListener("input", function () { run({ type: "none" }, false); });
+  $("rows").addEventListener("click", function (ev) {
+    var t = ev.target;
+    var eid = t.getAttribute("data-edit"), did = t.getAttribute("data-del");
+    if (eid) {
+      var r = state.find(function (x) { return x.id === eid; });
+      $("fName").value = r.name; $("fEmail").value = r.email; $("fDept").value = r.department;
+      $("fRole").value = r.role; $("fStatus").value = r.status;
+      setMode(eid);
+      $("fName").focus();
+    } else if (did) {
+      if (editingId === did) setMode(null);
+      run({ type: "delete", id: did }, true);
+    }
+  });
+
+  run({ type: "none" }, false);
+})();
+</script>
+<!-- factory-selftest --><script>/* factory-selftest: runs the sample's own checks in the browser. The checker reads #selftest. */
+(function () {
+  var errors = [];
+  window.addEventListener('error', function (e) { errors.push(String(e.message || e)); });
+  function eq(a, b) { return JSON.stringify(a) === JSON.stringify(b); }
+  window.addEventListener('load', async function () {
+    var box = document.createElement('div');
+    box.id = 'selftest';
+    var tests = window.SAMPLE_TESTS || [], fn = window.sampleLogic, pass = 0, notes = [];
+    if (typeof fn !== 'function' || !tests.length) {
+      box.dataset.result = 'fail';
+      box.textContent = 'Self-test: the page has no sampleLogic or SAMPLE_TESTS';
+    } else {
+      for (var i = 0; i < tests.length; i++) {
+        var t = tests[i];
+        try {
+          var got = await fn(t.input);
+          if (eq(got, t.expect)) pass++;
+          else notes.push('check ' + (i + 1) + ': expected ' + JSON.stringify(t.expect) + ', got ' + JSON.stringify(got));
+        } catch (e) { notes.push('check ' + (i + 1) + ' threw: ' + e.message); }
+      }
+      box.dataset.result = (pass === tests.length && !errors.length) ? 'pass' : 'fail';
+      box.textContent = 'Self-test: ' + pass + ' of ' + tests.length + ' checks passed on the sample data'
+        + (notes.length ? ' (' + notes.join('; ') + ')' : '') + (errors.length ? ' Page errors: ' + errors.join('; ') : '');
+    }
+    box.style.cssText = 'font:12px/1.4 system-ui,sans-serif;color:#667;max-width:760px;margin:32px auto 16px;padding:10px 14px;border-top:1px solid #e3e3ea';
+    document.body.appendChild(box);
+  });
+})();
+</script></body>
+</html>
