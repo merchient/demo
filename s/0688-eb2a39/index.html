@@ -1,0 +1,353 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Burp export to API call sequence</title>
+<style>
+  :root { --accent: #2f6f5e; --ink: #1d2327; --muted: #5d676e; --line: #dde3e6; --bg: #f7f9f9; }
+  * { box-sizing: border-box; }
+  body { margin: 0; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif; color: var(--ink); background: #fff; line-height: 1.55; }
+  main { max-width: 760px; margin: 0 auto; padding: 40px 20px 24px; }
+  h1 { font-size: 1.6rem; margin: 0 0 6px; line-height: 1.25; }
+  .sub { color: var(--muted); margin: 0 0 28px; }
+  h2 { font-size: 1.1rem; margin: 32px 0 10px; }
+  label { font-weight: 600; display: block; margin-bottom: 6px; }
+  textarea { width: 100%; min-height: 300px; font: 12.5px/1.45 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; padding: 12px; border: 1px solid var(--line); border-radius: 8px; background: var(--bg); resize: vertical; }
+  .row { display: flex; gap: 10px; margin-top: 12px; flex-wrap: wrap; }
+  button { background: var(--accent); color: #fff; border: 0; border-radius: 8px; padding: 10px 20px; font-size: 1rem; cursor: pointer; }
+  button.ghost { background: #fff; color: var(--accent); border: 1px solid var(--accent); }
+  .step { border: 1px solid var(--line); border-radius: 10px; padding: 14px 16px; margin: 12px 0; }
+  .step h3 { margin: 0 0 8px; font-size: 1rem; font-family: ui-monospace, Menlo, Consolas, monospace; word-break: break-all; }
+  .step h3 .n { color: var(--accent); margin-right: 6px; }
+  .status { font-size: .8rem; color: var(--muted); font-weight: normal; }
+  .k { color: var(--muted); font-size: .85rem; }
+  .chip { display: inline-block; background: #e6f0ed; color: var(--accent); border-radius: 999px; padding: 1px 9px; font-size: .8rem; margin: 2px 4px 2px 0; font-family: ui-monospace, Menlo, monospace; }
+  .chip.out { background: #f3ede2; color: #7a5a1e; }
+  pre { background: var(--bg); border: 1px solid var(--line); border-radius: 8px; padding: 10px 12px; overflow-x: auto; font-size: 12.5px; margin: 6px 0 0; }
+  .err { color: #a33; }
+  ol li { margin-bottom: 6px; }
+  footer { max-width: 760px; margin: 0 auto; padding: 24px 20px 40px; color: var(--muted); font-size: .9rem; border-top: 1px solid var(--line); }
+</style>
+</head>
+<body>
+<main>
+  <h1>Turn a Burp Suite export into an ordered API workflow with tokens passed along automatically</h1>
+  <p class="sub">A working sample on made-up data. The real build connects to your Burp Suite XML export and runs the calls from Python with requests, httpx or curl_cffi.</p>
+
+  <label for="xml">Burp-style XML export (made-up)</label>
+  <textarea id="xml" spellcheck="false"></textarea>
+  <div class="row">
+    <button id="run">Run</button>
+    <button id="reset" class="ghost">Reset sample</button>
+  </div>
+
+  <h2>What the automation would do</h2>
+  <div id="out"></div>
+
+  <h2>Python skeleton generated from the sequence</h2>
+  <pre id="py"></pre>
+
+  <h2>How the real build works</h2>
+  <ol>
+    <li>Parse your Burp Suite XML export (base64 or plain) into ordered request/response pairs.</li>
+    <li>Find every value in a request that came from an earlier response: session cookies, CSRF tokens in hidden inputs or headers, IDs in JSON bodies.</li>
+    <li>Write a modular Python script on one <code>requests</code>/<code>httpx</code> session that runs each call and pulls those values out of live responses, so you never copy tokens by hand.</li>
+    <li>Keep credentials and inputs in a config file, check status codes and expected fields at each step, and log every call.</li>
+    <li>Run the whole workflow end to end against your site and hand over the code with setup notes.</li>
+  </ol>
+</main>
+<footer>Sample by Merchient</footer>
+
+<script>
+(function () {
+  var MIN_LEN = 6;
+
+  function stripCdata(s) {
+    return s.replace(/^\s*<!\[CDATA\[/, "").replace(/\]\]>\s*$/, "");
+  }
+  function tag(block, name) {
+    var m = new RegExp("<" + name + "([^>]*)>([\\s\\S]*?)</" + name + ">").exec(block);
+    if (!m) return "";
+    var txt = stripCdata(m[2]);
+    if (/base64="true"/.test(m[1])) {
+      try { txt = atob(txt.trim()); } catch (e) { txt = ""; }
+    }
+    return txt.replace(/\r\n/g, "\n");
+  }
+  function parseHttp(raw) {
+    var i = raw.indexOf("\n\n");
+    var head = i === -1 ? raw : raw.slice(0, i);
+    var body = i === -1 ? "" : raw.slice(i + 2);
+    var lines = head.replace(/^\s+/, "").split("\n");
+    var first = lines.shift() || "";
+    var headers = [];
+    lines.forEach(function (l) {
+      var c = l.indexOf(":");
+      if (c > 0) headers.push([l.slice(0, c).trim(), l.slice(c + 1).trim()]);
+    });
+    return { first: first.trim(), headers: headers, body: body.trim() };
+  }
+  function walkJson(obj, prefix, out) {
+    Object.keys(obj).forEach(function (k) {
+      var v = obj[k], p = prefix + "." + k;
+      if (typeof v === "string") out.push([p, v]);
+      else if (v && typeof v === "object" && !Array.isArray(v)) walkJson(v, p, out);
+    });
+  }
+  function extract(resp) {
+    var found = [];
+    resp.headers.forEach(function (h) {
+      if (h[0].toLowerCase() === "set-cookie") {
+        var pair = h[1].split(";")[0], e = pair.indexOf("=");
+        if (e > 0) found.push(["cookie." + pair.slice(0, e).trim(), pair.slice(e + 1).trim()]);
+      }
+    });
+    var b = resp.body;
+    if (b.charAt(0) === "{") {
+      try { walkJson(JSON.parse(b), "json", found); } catch (e) {}
+    }
+    var re = /<input[^>]*name="([^"]+)"[^>]*value="([^"]*)"/g, m;
+    while ((m = re.exec(b))) found.push(["form." + m[1], m[2]]);
+    return found.filter(function (f) { return f[1].length >= MIN_LEN; });
+  }
+  function swap(text, value, name) {
+    return text.split(value).join("{{" + name + "}}");
+  }
+
+  window.sampleLogic = function (input) {
+    var xml = String(input || "");
+    var blocks = [], re = /<item>([\s\S]*?)<\/item>/g, m;
+    while ((m = re.exec(xml))) blocks.push(m[1]);
+    if (!blocks.length) return { steps: [], error: "No <item> entries found. Paste a Burp XML export with <item> blocks." };
+
+    var vars = {};          // name -> { value, from }
+    var provided = {};      // step number -> { varName: true }
+    var steps = [];
+
+    blocks.forEach(function (blk, idx) {
+      var n = idx + 1;
+      var req = parseHttp(tag(blk, "request"));
+      var resp = parseHttp(tag(blk, "response"));
+      var parts = req.first.split(" ");
+      var method = parts[0] || "";
+      var path = parts[1] || "";
+      var body = req.body;
+      var hdrs = req.headers.map(function (h) { return [h[0], h[1], h[1]]; });
+      var uses = {};
+
+      var names = Object.keys(vars).sort(function (a, b) { return vars[b].value.length - vars[a].value.length; });
+      names.forEach(function (name) {
+        var v = vars[name].value, hit = false;
+        if (path.indexOf(v) !== -1) { path = swap(path, v, name); hit = true; }
+        if (body.indexOf(v) !== -1) { body = swap(body, v, name); hit = true; }
+        hdrs.forEach(function (h) { if (h[2].indexOf(v) !== -1) { h[2] = swap(h[2], v, name); hit = true; } });
+        if (hit) {
+          uses[name] = true;
+          var from = vars[name].from;
+          provided[from] = provided[from] || {};
+          provided[from][name] = true;
+        }
+      });
+
+      var headers = {};
+      hdrs.forEach(function (h) { if (h[2] !== h[1]) headers[h[0]] = h[2]; });
+      var st = parseInt((resp.first.split(" ")[1] || ""), 10);
+
+      steps.push({
+        step: n,
+        call: method + " " + path,
+        status: isNaN(st) ? null : st,
+        uses: Object.keys(uses).sort(),
+        headers: headers,
+        body: body,
+        extracts: []
+      });
+
+      extract(resp).forEach(function (f) { vars[f[0]] = { value: f[1], from: n }; });
+    });
+
+    steps.forEach(function (s) { s.extracts = Object.keys(provided[s.step] || {}).sort(); });
+    return { steps: steps };
+  };
+
+  window.SAMPLE_TESTS = [
+    {
+      input: "<items><item><request><![CDATA[GET /login HTTP/1.1\nHost: app.example.com\n\n]]></request><response><![CDATA[HTTP/1.1 200 OK\nSet-Cookie: sid=abc123; Path=/\n\n<form><input type=\"hidden\" name=\"csrf\" value=\"tok999xyz\"></form>]]></response></item><item><request><![CDATA[POST /login HTTP/1.1\nHost: app.example.com\nCookie: sid=abc123\nX-CSRF: tok999xyz\n\nuser=demo&csrf=tok999xyz]]></request><response><![CDATA[HTTP/1.1 302 Found\nLocation: /home\n\n]]></response></item></items>",
+      expect: { steps: [
+        { step: 1, call: "GET /login", status: 200, uses: [], headers: {}, body: "", extracts: ["cookie.sid", "form.csrf"] },
+        { step: 2, call: "POST /login", status: 302, uses: ["cookie.sid", "form.csrf"], headers: { "Cookie": "sid={{cookie.sid}}", "X-CSRF": "{{form.csrf}}" }, body: "user=demo&csrf={{form.csrf}}", extracts: [] }
+      ] }
+    },
+    {
+      input: "<items><item><request>GET /start HTTP/1.1\nHost: a.example.com</request><response>HTTP/1.1 200 OK\nSet-Cookie: session=first111\n\n{}</response></item><item><request>POST /auth HTTP/1.1\nCookie: session=first111\n\n{\"u\":\"demo\"}</request><response>HTTP/1.1 200 OK\nSet-Cookie: session=second22\n\n{\"ok\":true}</response></item><item><request>GET /me HTTP/1.1\nCookie: session=second22</request><response>HTTP/1.1 200 OK\n\n{\"name\":\"Lead A\"}</response></item></items>",
+      expect: { steps: [
+        { step: 1, call: "GET /start", status: 200, uses: [], headers: {}, body: "", extracts: ["cookie.session"] },
+        { step: 2, call: "POST /auth", status: 200, uses: ["cookie.session"], headers: { "Cookie": "session={{cookie.session}}" }, body: "{\"u\":\"demo\"}", extracts: ["cookie.session"] },
+        { step: 3, call: "GET /me", status: 200, uses: ["cookie.session"], headers: { "Cookie": "session={{cookie.session}}" }, body: "", extracts: [] }
+      ] }
+    },
+    {
+      input: "<items><item><request>POST /api/orders HTTP/1.1\nHost: shop.example.com\n\n{\"sku\":\"W-1\"}</request><response>HTTP/1.1 201 Created\n\n{\"order\":{\"id\":\"ord_55120\",\"qty\":\"1\"}}</response></item><item><request>GET /api/orders/ord_55120?qty=1 HTTP/1.1\nHost: shop.example.com</request><response>HTTP/1.1 200 OK\n\n{\"status\":\"confirmed\"}</response></item></items>",
+      expect: { steps: [
+        { step: 1, call: "POST /api/orders", status: 201, uses: [], headers: {}, body: "{\"sku\":\"W-1\"}", extracts: ["json.order.id"] },
+        { step: 2, call: "GET /api/orders/{{json.order.id}}?qty=1", status: 200, uses: ["json.order.id"], headers: {}, body: "", extracts: [] }
+      ] }
+    },
+    {
+      input: "no items here",
+      expect: { steps: [], error: "No <item> entries found. Paste a Burp XML export with <item> blocks." }
+    }
+  ];
+
+  var SAMPLE = [
+    '<?xml version="1.0"?>',
+    '<items burpVersion="sample">',
+    '  <item>',
+    '    <url>https://shop.example.com/login</url>',
+    '    <request base64="false"><![CDATA[GET /login HTTP/1.1',
+    'Host: shop.example.com',
+    '',
+    ']]></request>',
+    '    <response base64="false"><![CDATA[HTTP/1.1 200 OK',
+    'Set-Cookie: sid=S7f3k9q2; Path=/; HttpOnly',
+    'Content-Type: text/html',
+    '',
+    '<form method="post"><input type="hidden" name="csrf_token" value="c5rf-A1b2C3"></form>]]></response>',
+    '  </item>',
+    '  <item>',
+    '    <url>https://shop.example.com/api/session</url>',
+    '    <request base64="false"><![CDATA[POST /api/session HTTP/1.1',
+    'Host: shop.example.com',
+    'Cookie: sid=S7f3k9q2',
+    'X-CSRF-Token: c5rf-A1b2C3',
+    'Content-Type: application/json',
+    '',
+    '{"user":"demo@example.com","password":"demo-pass"}]]></request>',
+    '    <response base64="false"><![CDATA[HTTP/1.1 200 OK',
+    'Set-Cookie: sid=S9z8y7x6; Path=/; HttpOnly',
+    'Content-Type: application/json',
+    '',
+    '{"access_token":"tok_4Lm8Np","user":{"id":"usr_7781"}}]]></response>',
+    '  </item>',
+    '  <item>',
+    '    <url>https://shop.example.com/api/orders</url>',
+    '    <request base64="false"><![CDATA[POST /api/orders HTTP/1.1',
+    'Host: shop.example.com',
+    'Cookie: sid=S9z8y7x6',
+    'Authorization: Bearer tok_4Lm8Np',
+    'Content-Type: application/json',
+    '',
+    '{"customer":"usr_7781","sku":"WIDGET-01"}]]></request>',
+    '    <response base64="false"><![CDATA[HTTP/1.1 201 Created',
+    'Content-Type: application/json',
+    '',
+    '{"order_id":"ord_55120","status":"created"}]]></response>',
+    '  </item>',
+    '  <item>',
+    '    <url>https://shop.example.com/api/orders/ord_55120</url>',
+    '    <request base64="false"><![CDATA[GET /api/orders/ord_55120 HTTP/1.1',
+    'Host: shop.example.com',
+    'Cookie: sid=S9z8y7x6',
+    'Authorization: Bearer tok_4Lm8Np',
+    '',
+    ']]></request>',
+    '    <response base64="false"><![CDATA[HTTP/1.1 200 OK',
+    'Content-Type: application/json',
+    '',
+    '{"order_id":"ord_55120","status":"confirmed"}]]></response>',
+    '  </item>',
+    '</items>'
+  ].join("\n");
+
+  function esc(s) {
+    return String(s).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
+  }
+  function chips(list, cls) {
+    if (!list.length) return '<span class="k">none</span>';
+    return list.map(function (x) { return '<span class="chip ' + cls + '">' + esc(x) + '</span>'; }).join("");
+  }
+  function pyString(s) {
+    return s.replace(/\{\{([^}]+)\}\}/g, function (_, n) { return '" + v["' + n + '"] + "'; });
+  }
+  function python(steps) {
+    var L = ["import requests", "", "BASE = config[\"base_url\"]  # from the config file", "s = requests.Session()", "v = {}  # values pulled from live responses", ""];
+    steps.forEach(function (st) {
+      var sp = st.call.indexOf(" ");
+      var method = st.call.slice(0, sp).toLowerCase(), path = st.call.slice(sp + 1);
+      var args = ['BASE + "' + pyString(path) + '"'];
+      var hk = Object.keys(st.headers).filter(function (k) { return k.toLowerCase() !== "cookie"; });
+      if (hk.length) args.push("headers={" + hk.map(function (k) { return '"' + k + '": "' + pyString(st.headers[k]) + '"'; }).join(", ") + "}");
+      if (st.body) args.push('data="' + pyString(st.body.replace(/"/g, '\\"')) + '"');
+      L.push("# step " + st.step + (st.uses.length ? "  (uses " + st.uses.join(", ") + ")" : ""));
+      L.push("r = s." + method + "(" + args.join(", ") + ")");
+      if (st.status) L.push("assert r.status_code == " + st.status + ", r.text");
+      st.extracts.forEach(function (x) {
+        if (x.indexOf("cookie.") === 0) L.push('v["' + x + '"] = s.cookies.get("' + x.slice(7) + '")');
+        else if (x.indexOf("json.") === 0) L.push('v["' + x + '"] = r.json()' + x.slice(5).split(".").map(function (k) { return '["' + k + '"]'; }).join(""));
+        else L.push('v["' + x + '"] = extract_input(r.text, "' + x.slice(5) + '")');
+      });
+      L.push("");
+    });
+    return L.join("\n");
+  }
+
+  function run() {
+    var res = window.sampleLogic(document.getElementById("xml").value);
+    var out = document.getElementById("out");
+    if (res.error) {
+      out.innerHTML = '<p class="err">' + esc(res.error) + "</p>";
+      document.getElementById("py").textContent = "";
+      return;
+    }
+    out.innerHTML = res.steps.map(function (s) {
+      var h = Object.keys(s.headers).map(function (k) { return k + ": " + s.headers[k]; }).join("\n");
+      var detail = [h, s.body].filter(Boolean).join("\n\n");
+      return '<div class="step"><h3><span class="n">' + s.step + ".</span>" + esc(s.call) +
+        ' <span class="status">expects ' + esc(s.status === null ? "?" : s.status) + "</span></h3>" +
+        '<div><span class="k">Sends values from earlier steps:</span> ' + chips(s.uses, "") + "</div>" +
+        '<div><span class="k">Pulls from this response for later:</span> ' + chips(s.extracts, "out") + "</div>" +
+        (detail ? "<pre>" + esc(detail) + "</pre>" : "") + "</div>";
+    }).join("");
+    document.getElementById("py").textContent = python(res.steps);
+  }
+
+  document.getElementById("xml").value = SAMPLE;
+  document.getElementById("run").addEventListener("click", run);
+  document.getElementById("reset").addEventListener("click", function () {
+    document.getElementById("xml").value = SAMPLE; run();
+  });
+  run();
+})();
+</script>
+<!-- factory-selftest --><script>/* factory-selftest: runs the sample's own checks in the browser. The checker reads #selftest. */
+(function () {
+  var errors = [];
+  window.addEventListener('error', function (e) { errors.push(String(e.message || e)); });
+  function eq(a, b) { return JSON.stringify(a) === JSON.stringify(b); }
+  window.addEventListener('load', async function () {
+    var box = document.createElement('div');
+    box.id = 'selftest';
+    var tests = window.SAMPLE_TESTS || [], fn = window.sampleLogic, pass = 0, notes = [];
+    if (typeof fn !== 'function' || !tests.length) {
+      box.dataset.result = 'fail';
+      box.textContent = 'Self-test: the page has no sampleLogic or SAMPLE_TESTS';
+    } else {
+      for (var i = 0; i < tests.length; i++) {
+        var t = tests[i];
+        try {
+          var got = await fn(t.input);
+          if (eq(got, t.expect)) pass++;
+          else notes.push('check ' + (i + 1) + ': expected ' + JSON.stringify(t.expect) + ', got ' + JSON.stringify(got));
+        } catch (e) { notes.push('check ' + (i + 1) + ' threw: ' + e.message); }
+      }
+      box.dataset.result = (pass === tests.length && !errors.length) ? 'pass' : 'fail';
+      box.textContent = 'Self-test: ' + pass + ' of ' + tests.length + ' checks passed on the sample data'
+        + (notes.length ? ' (' + notes.join('; ') + ')' : '') + (errors.length ? ' Page errors: ' + errors.join('; ') : '');
+    }
+    box.style.cssText = 'font:12px/1.4 system-ui,sans-serif;color:#667;max-width:760px;margin:32px auto 16px;padding:10px 14px;border-top:1px solid #e3e3ea';
+    document.body.appendChild(box);
+  });
+})();
+</script></body>
+</html>
