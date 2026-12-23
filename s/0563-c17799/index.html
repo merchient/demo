@@ -1,0 +1,251 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Document text to clean recap table and summary</title>
+<style>
+  :root { --accent: #1f6f5c; --line: #e3e6e8; --muted: #5d6670; }
+  * { box-sizing: border-box; }
+  body { margin: 0; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif; color: #1d2328; background: #f7f8f8; line-height: 1.55; }
+  main { max-width: 760px; margin: 0 auto; padding: 32px 20px 48px; }
+  h1 { font-size: 1.6rem; margin: 0 0 6px; line-height: 1.25; }
+  .sub { color: var(--muted); margin: 0 0 28px; }
+  h2 { font-size: 1.1rem; margin: 28px 0 10px; }
+  .card { background: #fff; border: 1px solid var(--line); border-radius: 10px; padding: 18px; }
+  label { font-weight: 600; display: block; margin-bottom: 6px; }
+  textarea { width: 100%; min-height: 200px; font: 0.9rem/1.5 ui-monospace, Menlo, Consolas, monospace; padding: 10px; border: 1px solid var(--line); border-radius: 8px; resize: vertical; }
+  .hint { color: var(--muted); font-size: 0.88rem; margin: 6px 0 12px; }
+  button { background: var(--accent); color: #fff; border: 0; border-radius: 8px; padding: 10px 22px; font-size: 1rem; cursor: pointer; }
+  button:hover { opacity: 0.92; }
+  .table-wrap { overflow-x: auto; background: #fff; border: 1px solid var(--line); border-radius: 10px; }
+  table { width: 100%; border-collapse: collapse; font-size: 0.93rem; }
+  th, td { text-align: left; padding: 8px 10px; border-bottom: 1px solid var(--line); }
+  th { background: #eef4f2; color: var(--accent); }
+  td.num, th.num { text-align: right; white-space: nowrap; }
+  tfoot td { font-weight: 700; border-bottom: 0; }
+  .stats { display: flex; flex-wrap: wrap; gap: 10px; margin: 20px 0 0; }
+  .stat { background: #fff; border: 1px solid var(--line); border-radius: 8px; padding: 8px 12px; font-size: 0.9rem; }
+  .stat b { color: var(--accent); font-size: 1.05rem; }
+  .doc { font-family: Georgia, "Times New Roman", serif; background: #fff; border: 1px solid var(--line); border-radius: 10px; padding: 22px; }
+  .doc h3 { margin: 0 0 10px; font-size: 1.1rem; }
+  .doc p { margin: 0; }
+  .empty { color: var(--muted); padding: 12px; }
+  ol { padding-left: 20px; } ol li { margin-bottom: 6px; }
+  footer { margin-top: 40px; color: var(--muted); font-size: 0.85rem; text-align: center; }
+</style>
+</head>
+<body>
+<main>
+  <h1>Turn Word or PDF text into a clean, deduplicated recap table and a summary</h1>
+  <p class="sub">A working sample on made-up data. The real build connects to Microsoft Word, PDF files and Microsoft Excel.</p>
+
+  <div class="card">
+    <label for="doc">Text copied from the document</label>
+    <textarea id="doc">Laporan Penerimaan Desember
+Nama: Budi Santoso, Kota: Bandung, Jumlah: Rp 1.500.000
+Nama: siti aminah; Kota: surabaya; Jumlah: 750000
+Nama:  BUDI   SANTOSO , Kota: bandung, Jumlah: Rp 1.500.000
+Nama: Rina Wulandari | Kota: Bandung | Jumlah: Rp 425.000
+Nama: Dewi Lestari, Kota: Bogor, Jumlah: -
+Nama: Eko Prasetyo, Kota: Surabaya, Jumlah: Rp 980.000
+Catatan halaman 2 tanpa data</textarea>
+    <p class="hint">Each record line has <b>Nama</b>, <b>Kota</b> and <b>Jumlah</b>, separated by commas, semicolons or bars. Other lines are ignored. Change anything and run it again.</p>
+    <button id="run" type="button">Run</button>
+  </div>
+
+  <div class="stats" id="stats"></div>
+
+  <h2>Recap table (the Excel sheet)</h2>
+  <div class="table-wrap" id="recap"></div>
+
+  <h2>Totals per city (second sheet)</h2>
+  <div class="table-wrap" id="bycity"></div>
+
+  <h2>Summary paragraph (the Word document)</h2>
+  <div class="doc"><h3>Ringkasan Rekap Data</h3><p id="summary"></p></div>
+
+  <h2>How the real build works</h2>
+  <ol>
+    <li>Read your Word (.docx) and PDF files and pull out the text, page by page.</li>
+    <li>Find the fields in each record, then clean them: same capitalisation, extra spaces removed, amounts turned into numbers.</li>
+    <li>Remove duplicate records and list the incomplete rows for you to check.</li>
+    <li>Write the recap table and per-city totals to a formatted Microsoft Excel (.xlsx) file.</li>
+    <li>Write the summary and key figures into a structured Microsoft Word (.docx) document.</li>
+  </ol>
+
+  <footer>Sample by Merchient</footer>
+</main>
+
+<script>
+window.sampleLogic = function (input) {
+  var text = (input && typeof input.text === "string") ? input.text : "";
+  var keyMap = { nama: "nama", name: "nama", kota: "kota", city: "kota", jumlah: "jumlah", amount: "jumlah", total: "jumlah" };
+
+  function clean(s) { return String(s || "").replace(/\s+/g, " ").trim(); }
+  function titleCase(s) {
+    return clean(s).toLowerCase().split(" ").map(function (w) {
+      return w ? w.charAt(0).toUpperCase() + w.slice(1) : w;
+    }).join(" ");
+  }
+  function fmt(n) { return String(n).replace(/\B(?=(\d{3})+(?!\d))/g, "."); }
+
+  var records = [];
+  var seen = {};
+  var duplicatesRemoved = 0;
+  var incomplete = 0;
+
+  text.split(/\r?\n/).forEach(function (line) {
+    var fields = {};
+    line.split(/[;,|]/).forEach(function (part) {
+      var i = part.indexOf(":");
+      if (i < 0) return;
+      var k = keyMap[clean(part.slice(0, i)).toLowerCase()];
+      if (k) fields[k] = part.slice(i + 1);
+    });
+    if (!("nama" in fields)) return;
+    var nama = titleCase(fields.nama);
+    var kota = titleCase(fields.kota);
+    var digits = String(fields.jumlah || "").replace(/\D/g, "");
+    if (!nama || !kota || !digits) { incomplete++; return; }
+    var key = nama.toLowerCase() + "|" + kota.toLowerCase();
+    if (seen[key]) { duplicatesRemoved++; return; }
+    seen[key] = true;
+    records.push({ no: records.length + 1, nama: nama, kota: kota, jumlah: parseInt(digits, 10) });
+  });
+
+  var byCity = [];
+  var cityIdx = {};
+  var total = 0;
+  var top = null;
+  records.forEach(function (r) {
+    total += r.jumlah;
+    if (!top || r.jumlah > top.jumlah) top = r;
+    if (!(r.kota in cityIdx)) { cityIdx[r.kota] = byCity.length; byCity.push({ kota: r.kota, count: 0, total: 0 }); }
+    var c = byCity[cityIdx[r.kota]];
+    c.count++; c.total += r.jumlah;
+  });
+
+  var summary;
+  if (!records.length) {
+    summary = "Tidak ada data valid ditemukan.";
+  } else {
+    summary = "Rekap berisi " + records.length + " data unik dari " + byCity.length +
+      " kota dengan total Rp " + fmt(total) + ". Jumlah terbesar: " + top.nama + " (" + top.kota +
+      ") sebesar Rp " + fmt(top.jumlah) + ". " + duplicatesRemoved + " duplikat dihapus dan " +
+      incomplete + " baris tidak lengkap dilewati.";
+  }
+
+  return { records: records, byCity: byCity, total: total, duplicatesRemoved: duplicatesRemoved, incomplete: incomplete, summary: summary };
+};
+
+window.SAMPLE_TESTS = [
+  {
+    input: { text: "Nama: Budi Santoso, Kota: Bandung, Jumlah: Rp 1.500.000\nNama: siti aminah; Kota: surabaya; Jumlah: 750000" },
+    expect: {
+      records: [
+        { no: 1, nama: "Budi Santoso", kota: "Bandung", jumlah: 1500000 },
+        { no: 2, nama: "Siti Aminah", kota: "Surabaya", jumlah: 750000 }
+      ],
+      byCity: [
+        { kota: "Bandung", count: 1, total: 1500000 },
+        { kota: "Surabaya", count: 1, total: 750000 }
+      ],
+      total: 2250000, duplicatesRemoved: 0, incomplete: 0,
+      summary: "Rekap berisi 2 data unik dari 2 kota dengan total Rp 2.250.000. Jumlah terbesar: Budi Santoso (Bandung) sebesar Rp 1.500.000. 0 duplikat dihapus dan 0 baris tidak lengkap dilewati."
+    }
+  },
+  {
+    input: { text: "Nama: Andi, Kota: Medan, Jumlah: 200.000\nNama:  ANDI , Kota: medan, Jumlah: 300.000\nNama: Rina, Kota: Medan, Jumlah: 100.000" },
+    expect: {
+      records: [
+        { no: 1, nama: "Andi", kota: "Medan", jumlah: 200000 },
+        { no: 2, nama: "Rina", kota: "Medan", jumlah: 100000 }
+      ],
+      byCity: [ { kota: "Medan", count: 2, total: 300000 } ],
+      total: 300000, duplicatesRemoved: 1, incomplete: 0,
+      summary: "Rekap berisi 2 data unik dari 1 kota dengan total Rp 300.000. Jumlah terbesar: Andi (Medan) sebesar Rp 200.000. 1 duplikat dihapus dan 0 baris tidak lengkap dilewati."
+    }
+  },
+  {
+    input: { text: "Laporan bulan Desember\nNama: Dewi, Kota: Bogor, Jumlah: -\nNama: Eko | Kota: Depok | Jumlah: 50000" },
+    expect: {
+      records: [ { no: 1, nama: "Eko", kota: "Depok", jumlah: 50000 } ],
+      byCity: [ { kota: "Depok", count: 1, total: 50000 } ],
+      total: 50000, duplicatesRemoved: 0, incomplete: 1,
+      summary: "Rekap berisi 1 data unik dari 1 kota dengan total Rp 50.000. Jumlah terbesar: Eko (Depok) sebesar Rp 50.000. 0 duplikat dihapus dan 1 baris tidak lengkap dilewati."
+    }
+  },
+  {
+    input: { text: "" },
+    expect: { records: [], byCity: [], total: 0, duplicatesRemoved: 0, incomplete: 0, summary: "Tidak ada data valid ditemukan." }
+  }
+];
+
+(function () {
+  function esc(s) { return String(s).replace(/[&<>"]/g, function (c) { return { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]; }); }
+  function fmt(n) { return "Rp " + String(n).replace(/\B(?=(\d{3})+(?!\d))/g, "."); }
+
+  function render() {
+    var out = window.sampleLogic({ text: document.getElementById("doc").value });
+
+    document.getElementById("stats").innerHTML =
+      '<div class="stat"><b>' + out.records.length + '</b> unique records</div>' +
+      '<div class="stat"><b>' + out.duplicatesRemoved + '</b> duplicates removed</div>' +
+      '<div class="stat"><b>' + out.incomplete + '</b> incomplete rows skipped</div>';
+
+    if (!out.records.length) {
+      document.getElementById("recap").innerHTML = '<div class="empty">No complete records found.</div>';
+      document.getElementById("bycity").innerHTML = '<div class="empty">Nothing to total.</div>';
+    } else {
+      var rows = out.records.map(function (r) {
+        return "<tr><td>" + r.no + "</td><td>" + esc(r.nama) + "</td><td>" + esc(r.kota) + '</td><td class="num">' + fmt(r.jumlah) + "</td></tr>";
+      }).join("");
+      document.getElementById("recap").innerHTML =
+        '<table><thead><tr><th>No</th><th>Nama</th><th>Kota</th><th class="num">Jumlah</th></tr></thead><tbody>' + rows +
+        '</tbody><tfoot><tr><td></td><td>Total</td><td></td><td class="num">' + fmt(out.total) + "</td></tr></tfoot></table>";
+
+      var crow = out.byCity.map(function (c) {
+        return "<tr><td>" + esc(c.kota) + '</td><td class="num">' + c.count + '</td><td class="num">' + fmt(c.total) + "</td></tr>";
+      }).join("");
+      document.getElementById("bycity").innerHTML =
+        '<table><thead><tr><th>Kota</th><th class="num">Records</th><th class="num">Total</th></tr></thead><tbody>' + crow + "</tbody></table>";
+    }
+    document.getElementById("summary").textContent = out.summary;
+  }
+
+  document.getElementById("run").addEventListener("click", render);
+  render();
+})();
+</script>
+<!-- factory-selftest --><script>/* factory-selftest: runs the sample's own checks in the browser. The checker reads #selftest. */
+(function () {
+  var errors = [];
+  window.addEventListener('error', function (e) { errors.push(String(e.message || e)); });
+  function eq(a, b) { return JSON.stringify(a) === JSON.stringify(b); }
+  window.addEventListener('load', async function () {
+    var box = document.createElement('div');
+    box.id = 'selftest';
+    var tests = window.SAMPLE_TESTS || [], fn = window.sampleLogic, pass = 0, notes = [];
+    if (typeof fn !== 'function' || !tests.length) {
+      box.dataset.result = 'fail';
+      box.textContent = 'Self-test: the page has no sampleLogic or SAMPLE_TESTS';
+    } else {
+      for (var i = 0; i < tests.length; i++) {
+        var t = tests[i];
+        try {
+          var got = await fn(t.input);
+          if (eq(got, t.expect)) pass++;
+          else notes.push('check ' + (i + 1) + ': expected ' + JSON.stringify(t.expect) + ', got ' + JSON.stringify(got));
+        } catch (e) { notes.push('check ' + (i + 1) + ' threw: ' + e.message); }
+      }
+      box.dataset.result = (pass === tests.length && !errors.length) ? 'pass' : 'fail';
+      box.textContent = 'Self-test: ' + pass + ' of ' + tests.length + ' checks passed on the sample data'
+        + (notes.length ? ' (' + notes.join('; ') + ')' : '') + (errors.length ? ' Page errors: ' + errors.join('; ') : '');
+    }
+    box.style.cssText = 'font:12px/1.4 system-ui,sans-serif;color:#667;max-width:760px;margin:32px auto 16px;padding:10px 14px;border-top:1px solid #e3e3ea';
+    document.body.appendChild(box);
+  });
+})();
+</script></body>
+</html>
