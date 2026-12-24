@@ -1,0 +1,281 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Find where case files are stuck and send the right reminder</title>
+<style>
+  :root { --accent: #0f766e; --ink: #1f2933; --muted: #616e7c; --line: #e4e7eb; --bg: #fafbfc; }
+  * { box-sizing: border-box; }
+  body { margin: 0; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif; color: var(--ink); background: var(--bg); line-height: 1.5; }
+  main { max-width: 760px; margin: 0 auto; padding: 32px 20px 48px; }
+  h1 { font-size: 1.6rem; margin: 0 0 6px; }
+  h2 { font-size: 1.1rem; margin: 32px 0 12px; }
+  .sub { color: var(--muted); margin: 0 0 24px; }
+  .card { background: #fff; border: 1px solid var(--line); border-radius: 10px; padding: 16px; }
+  table { width: 100%; border-collapse: collapse; font-size: .92rem; }
+  th, td { text-align: left; padding: 6px 4px; border-bottom: 1px solid var(--line); vertical-align: middle; }
+  th { color: var(--muted); font-weight: 600; font-size: .8rem; }
+  input, select { font: inherit; padding: 5px 6px; border: 1px solid #cbd2d9; border-radius: 6px; width: 100%; background: #fff; }
+  input[type=number] { width: 64px; }
+  .row { display: flex; gap: 12px; align-items: center; flex-wrap: wrap; margin-top: 14px; }
+  button { font: inherit; border: 0; border-radius: 8px; padding: 9px 18px; cursor: pointer; }
+  .primary { background: var(--accent); color: #fff; font-weight: 600; }
+  .ghost { background: #eef2f3; color: var(--ink); }
+  .x { background: none; color: var(--muted); padding: 4px 8px; }
+  .big { font-size: 1.05rem; }
+  .big b { color: var(--accent); }
+  .bar { height: 10px; background: var(--accent); border-radius: 5px; min-width: 2px; }
+  .barwrap { background: #eef2f3; border-radius: 5px; width: 100%; }
+  .msg { border-left: 3px solid var(--accent); padding: 8px 12px; margin: 10px 0; background: #f5fbfa; border-radius: 0 8px 8px 0; }
+  .msg.esc { border-left-color: #b45309; background: #fdf8f1; }
+  .tag { font-size: .75rem; font-weight: 600; text-transform: uppercase; letter-spacing: .03em; color: var(--muted); }
+  ol li { margin-bottom: 6px; }
+  footer { margin-top: 40px; color: var(--muted); font-size: .85rem; text-align: center; }
+  .scroll { overflow-x: auto; }
+  @media (max-width: 560px) { th:nth-child(4), td:nth-child(4) { display: none; } }
+</style>
+</head>
+<body>
+<main>
+  <h1>Find which step is costing the most days, and nudge the right person</h1>
+  <p class="sub">A working sample on made-up data. The real build connects to your case tracker, n8n and your email inbox.</p>
+
+  <div class="card">
+    <div class="scroll">
+    <table>
+      <thead><tr><th>Case</th><th>Stage</th><th>Days idle</th><th>Client / bank · lang · missing</th><th></th></tr></thead>
+      <tbody id="rows"></tbody>
+    </table>
+    </div>
+    <div class="row">
+      <button class="ghost" id="add">+ Add case</button>
+      <label>Remind after <input type="number" id="threshold" min="1" value="2"> days idle</label>
+      <button class="primary" id="run">Run</button>
+    </div>
+  </div>
+
+  <h2>Result</h2>
+  <div class="card" id="out"></div>
+
+  <h2>How the real build works</h2>
+  <ol>
+    <li>n8n reads every open case from your case tracker each morning and computes days since the last real change (not since the last comment).</li>
+    <li>It adds idle days up by stage, so you see which step costs the most days across all files, as a single number.</li>
+    <li>For cases past the limit, n8n emails the client in Spanish or English with the exact missing document, or posts a task to the team to chase the bank or registry.</li>
+    <li>Cases idle for twice the limit are escalated to a person.</li>
+    <li>The daily totals are saved, so two weeks later you can compare idle days on the fixed step before and after.</li>
+  </ol>
+
+  <footer>Sample by Merchient</footer>
+</main>
+
+<script>
+window.sampleLogic = function (input) {
+  var cases = (input && input.cases) || [];
+  var t = (input && typeof input.threshold === "number") ? input.threshold : 2;
+  var groups = {}, order = [], grand = 0;
+  cases.forEach(function (c) {
+    var d = Number(c.daysIdle) || 0;
+    grand += d;
+    if (!groups[c.stage]) { groups[c.stage] = { cases: 0, total: 0 }; order.push(c.stage); }
+    groups[c.stage].cases += 1;
+    groups[c.stage].total += d;
+  });
+  var ranking = order.map(function (s) {
+    var g = groups[s];
+    return {
+      stage: s,
+      cases: g.cases,
+      totalDays: g.total,
+      avgDays: Math.round(g.total / g.cases * 10) / 10,
+      share: grand ? Math.round(g.total / grand * 100) : 0
+    };
+  }).sort(function (a, b) {
+    return (b.totalDays - a.totalDays) || (b.cases - a.cases) || (a.stage < b.stage ? -1 : a.stage > b.stage ? 1 : 0);
+  });
+  var bottleneck = ranking.length && ranking[0].totalDays > 0 ? ranking[0].stage : null;
+
+  function message(c, d, esc) {
+    var p = esc ? "[Escalate] " : "";
+    var missing = c.missing || "the pending document";
+    if (c.stage === "waiting_client_doc") {
+      if (c.lang === "es") {
+        return "Hola " + (c.client || "") + ", tu expediente " + c.id + " lleva " + d + " días en pausa: nos falta \"" + missing + "\". Responde a este correo con el documento adjunto y seguimos el mismo día.";
+      }
+      return "Hi " + (c.client || "") + ", your file " + c.id + " has been paused for " + d + " days: we still need \"" + missing + "\". Reply to this email with it attached and we will continue the same day.";
+    }
+    if (c.stage === "waiting_bank") {
+      return p + c.id + " has waited " + d + " days on " + (c.bank || "the bank") + ". Owner: chase the bank today and log their answer in the case.";
+    }
+    if (c.stage === "waiting_registry") {
+      return p + c.id + " has waited " + d + " days on the registry. Owner: check the registry status and log it.";
+    }
+    return p + c.id + " has sat " + d + " days in internal review. Owner: finish it or reassign it today.";
+  }
+
+  var actions = cases.filter(function (c) { return (Number(c.daysIdle) || 0) >= t; })
+    .slice().sort(function (a, b) {
+      return (Number(b.daysIdle) - Number(a.daysIdle)) || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0);
+    })
+    .map(function (c) {
+      var d = Number(c.daysIdle) || 0;
+      var esc = d >= 2 * t;
+      return {
+        id: c.id,
+        to: c.stage === "waiting_client_doc" ? "client" : "team",
+        level: esc ? "escalate" : "remind",
+        message: message(c, d, esc)
+      };
+    });
+
+  return { bottleneck: bottleneck, totalIdleDays: grand, ranking: ranking, actions: actions };
+};
+
+window.SAMPLE_TESTS = [
+  {
+    input: { threshold: 2, cases: [
+      { id: "C-101", stage: "waiting_bank", daysIdle: 5, bank: "Bank North" },
+      { id: "C-102", stage: "waiting_client_doc", daysIdle: 3, client: "Ana", lang: "es", missing: "comprobante de domicilio" },
+      { id: "C-103", stage: "waiting_client_doc", daysIdle: 1, client: "Tom", lang: "en", missing: "passport copy" },
+      { id: "C-104", stage: "internal_review", daysIdle: 2 }
+    ] },
+    expect: {
+      bottleneck: "waiting_bank", totalIdleDays: 11,
+      ranking: [
+        { stage: "waiting_bank", cases: 1, totalDays: 5, avgDays: 5, share: 45 },
+        { stage: "waiting_client_doc", cases: 2, totalDays: 4, avgDays: 2, share: 36 },
+        { stage: "internal_review", cases: 1, totalDays: 2, avgDays: 2, share: 18 }
+      ],
+      actions: [
+        { id: "C-101", to: "team", level: "escalate", message: "[Escalate] C-101 has waited 5 days on Bank North. Owner: chase the bank today and log their answer in the case." },
+        { id: "C-102", to: "client", level: "remind", message: "Hola Ana, tu expediente C-102 lleva 3 días en pausa: nos falta \"comprobante de domicilio\". Responde a este correo con el documento adjunto y seguimos el mismo día." },
+        { id: "C-104", to: "team", level: "remind", message: "C-104 has sat 2 days in internal review. Owner: finish it or reassign it today." }
+      ]
+    }
+  },
+  {
+    input: { threshold: 2, cases: [] },
+    expect: { bottleneck: null, totalIdleDays: 0, ranking: [], actions: [] }
+  },
+  {
+    input: { threshold: 3, cases: [ { id: "C-201", stage: "waiting_registry", daysIdle: 1 } ] },
+    expect: { bottleneck: "waiting_registry", totalIdleDays: 1,
+      ranking: [ { stage: "waiting_registry", cases: 1, totalDays: 1, avgDays: 1, share: 100 } ],
+      actions: [] }
+  },
+  {
+    input: { threshold: 2, cases: [ { id: "C-301", stage: "waiting_client_doc", daysIdle: 6, client: "Ben", lang: "en", missing: "passport copy" } ] },
+    expect: { bottleneck: "waiting_client_doc", totalIdleDays: 6,
+      ranking: [ { stage: "waiting_client_doc", cases: 1, totalDays: 6, avgDays: 6, share: 100 } ],
+      actions: [ { id: "C-301", to: "client", level: "escalate", message: "Hi Ben, your file C-301 has been paused for 6 days: we still need \"passport copy\". Reply to this email with it attached and we will continue the same day." } ] }
+  }
+];
+
+(function () {
+  var LABELS = {
+    waiting_bank: "Waiting on bank",
+    waiting_client_doc: "Waiting on client document",
+    internal_review: "Internal review",
+    waiting_registry: "Waiting on registry"
+  };
+  var data = [
+    { id: "C-101", stage: "waiting_bank", daysIdle: 5, bank: "Bank North" },
+    { id: "C-102", stage: "waiting_client_doc", daysIdle: 3, client: "Ana", lang: "es", missing: "comprobante de domicilio" },
+    { id: "C-103", stage: "waiting_client_doc", daysIdle: 1, client: "Tom", lang: "en", missing: "passport copy" },
+    { id: "C-104", stage: "internal_review", daysIdle: 2 },
+    { id: "C-105", stage: "waiting_client_doc", daysIdle: 4, client: "Lena", lang: "es", missing: "extracto bancario" },
+    { id: "C-106", stage: "waiting_bank", daysIdle: 2, bank: "Harbor Bank" },
+    { id: "C-107", stage: "waiting_registry", daysIdle: 1 }
+  ];
+  var rows = document.getElementById("rows");
+  function esc(s) { return String(s == null ? "" : s).replace(/[&<>"]/g, function (c) { return { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]; }); }
+
+  function render() {
+    rows.innerHTML = "";
+    data.forEach(function (c, i) {
+      var tr = document.createElement("tr");
+      var opts = Object.keys(LABELS).map(function (k) { return '<option value="' + k + '"' + (k === c.stage ? " selected" : "") + ">" + LABELS[k] + "</option>"; }).join("");
+      var extra;
+      if (c.stage === "waiting_client_doc") {
+        extra = '<input data-k="client" value="' + esc(c.client) + '" placeholder="Client" style="width:30%"> ' +
+          '<select data-k="lang" style="width:22%"><option value="es"' + (c.lang === "es" ? " selected" : "") + '>ES</option><option value="en"' + (c.lang === "en" ? " selected" : "") + '>EN</option></select> ' +
+          '<input data-k="missing" value="' + esc(c.missing) + '" placeholder="Missing document" style="width:44%">';
+      } else if (c.stage === "waiting_bank") {
+        extra = '<input data-k="bank" value="' + esc(c.bank) + '" placeholder="Bank">';
+      } else { extra = '<span class="tag">team step</span>'; }
+      tr.innerHTML = "<td>" + esc(c.id) + '</td><td><select data-k="stage">' + opts + '</select></td><td><input type="number" min="0" data-k="daysIdle" value="' + c.daysIdle + '"></td><td>' + extra + '</td><td><button class="x" title="Remove">✕</button></td>';
+      tr.querySelectorAll("[data-k]").forEach(function (el) {
+        el.addEventListener("change", function () {
+          var k = el.getAttribute("data-k");
+          c[k] = k === "daysIdle" ? Number(el.value) : el.value;
+          if (k === "stage") render();
+        });
+      });
+      tr.querySelector(".x").addEventListener("click", function () { data.splice(i, 1); render(); });
+      rows.appendChild(tr);
+    });
+  }
+
+  function run() {
+    var t = Number(document.getElementById("threshold").value) || 2;
+    var res = window.sampleLogic({ threshold: t, cases: data });
+    var out = document.getElementById("out");
+    if (!res.bottleneck) { out.innerHTML = "<p>No idle days recorded. Nothing is stuck.</p>"; return; }
+    var top = res.ranking[0];
+    var html = '<p class="big">Biggest bottleneck: <b>' + LABELS[top.stage] + "</b>, " + top.totalDays + " of " + res.totalIdleDays + " idle days (" + top.share + "%).</p>";
+    html += '<table><thead><tr><th>Stage</th><th>Cases</th><th>Idle days</th><th>Avg</th><th style="width:30%">Share</th></tr></thead><tbody>';
+    res.ranking.forEach(function (r) {
+      html += "<tr><td>" + LABELS[r.stage] + "</td><td>" + r.cases + "</td><td>" + r.totalDays + "</td><td>" + r.avgDays + '</td><td><div class="barwrap"><div class="bar" style="width:' + r.share + '%"></div></div></td></tr>';
+    });
+    html += "</tbody></table>";
+    html += "<h2 style=\"margin-top:20px\">Messages n8n would send now (" + res.actions.length + ")</h2>";
+    if (!res.actions.length) html += "<p>No case is past the " + t + "-day limit.</p>";
+    res.actions.forEach(function (a) {
+      html += '<div class="msg' + (a.level === "escalate" ? " esc" : "") + '"><div class="tag">' + esc(a.id) + " · to " + a.to + " · " + a.level + "</div>" + esc(a.message) + "</div>";
+    });
+    out.innerHTML = html;
+  }
+
+  document.getElementById("add").addEventListener("click", function () {
+    var n = 101 + data.length;
+    while (data.some(function (c) { return c.id === "C-" + n; })) n++;
+    data.push({ id: "C-" + n, stage: "waiting_client_doc", daysIdle: 3, client: "Client A", lang: "es", missing: "pasaporte" });
+    render();
+  });
+  document.getElementById("run").addEventListener("click", run);
+  render();
+  run();
+})();
+</script>
+<!-- factory-selftest --><script>/* factory-selftest: runs the sample's own checks in the browser. The checker reads #selftest. */
+(function () {
+  var errors = [];
+  window.addEventListener('error', function (e) { errors.push(String(e.message || e)); });
+  function eq(a, b) { return JSON.stringify(a) === JSON.stringify(b); }
+  window.addEventListener('load', async function () {
+    var box = document.createElement('div');
+    box.id = 'selftest';
+    var tests = window.SAMPLE_TESTS || [], fn = window.sampleLogic, pass = 0, notes = [];
+    if (typeof fn !== 'function' || !tests.length) {
+      box.dataset.result = 'fail';
+      box.textContent = 'Self-test: the page has no sampleLogic or SAMPLE_TESTS';
+    } else {
+      for (var i = 0; i < tests.length; i++) {
+        var t = tests[i];
+        try {
+          var got = await fn(t.input);
+          if (eq(got, t.expect)) pass++;
+          else notes.push('check ' + (i + 1) + ': expected ' + JSON.stringify(t.expect) + ', got ' + JSON.stringify(got));
+        } catch (e) { notes.push('check ' + (i + 1) + ' threw: ' + e.message); }
+      }
+      box.dataset.result = (pass === tests.length && !errors.length) ? 'pass' : 'fail';
+      box.textContent = 'Self-test: ' + pass + ' of ' + tests.length + ' checks passed on the sample data'
+        + (notes.length ? ' (' + notes.join('; ') + ')' : '') + (errors.length ? ' Page errors: ' + errors.join('; ') : '');
+    }
+    box.style.cssText = 'font:12px/1.4 system-ui,sans-serif;color:#667;max-width:760px;margin:32px auto 16px;padding:10px 14px;border-top:1px solid #e3e3ea';
+    document.body.appendChild(box);
+  });
+})();
+</script></body>
+</html>
