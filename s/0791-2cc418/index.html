@@ -1,0 +1,224 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Website chat assistant: service request to reply and task</title>
+<style>
+  :root { --accent: #2f6f8f; --bg: #f7f8fa; --line: #dde2e8; --text: #1f2933; --muted: #5f6b7a; }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--text);
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif; line-height: 1.55; }
+  main { max-width: 760px; margin: 0 auto; padding: 40px 20px 24px; }
+  h1 { font-size: 1.6rem; margin: 0 0 6px; }
+  .sub { color: var(--muted); margin: 0 0 28px; }
+  h2 { font-size: 1.1rem; margin: 32px 0 12px; }
+  .card { background: #fff; border: 1px solid var(--line); border-radius: 10px; padding: 18px; }
+  label { font-weight: 600; display: block; margin-bottom: 6px; }
+  textarea { width: 100%; min-height: 90px; font: inherit; padding: 10px; border: 1px solid var(--line); border-radius: 8px; resize: vertical; }
+  .examples { display: flex; flex-wrap: wrap; gap: 8px; margin: 10px 0 14px; }
+  .examples button { background: #fff; border: 1px solid var(--line); color: var(--text); padding: 6px 10px; border-radius: 16px; font: inherit; font-size: .85rem; cursor: pointer; }
+  .run { background: var(--accent); color: #fff; border: 0; padding: 10px 22px; border-radius: 8px; font: inherit; font-weight: 600; cursor: pointer; }
+  .chat { display: flex; flex-direction: column; gap: 10px; }
+  .bubble { padding: 10px 14px; border-radius: 14px; max-width: 85%; white-space: pre-wrap; }
+  .user { align-self: flex-end; background: #e8eef3; }
+  .bot { align-self: flex-start; background: var(--accent); color: #fff; }
+  pre { background: #fff; border: 1px solid var(--line); border-radius: 10px; padding: 14px; overflow-x: auto; font-size: .85rem; margin: 0; }
+  ol li { margin-bottom: 6px; }
+  footer { text-align: center; color: var(--muted); padding: 24px 0 36px; font-size: .9rem; }
+</style>
+</head>
+<body>
+<main>
+  <h1>Website chat assistant that turns a customer's service request into a reply and a task</h1>
+  <p class="sub">A working sample on made-up data. The real build connects to your existing ChatGPT/Gemini code, the OpenAI or Gemini API, and your PHP backend and database.</p>
+
+  <div class="card">
+    <label for="msg">Customer message</label>
+    <textarea id="msg">Hi, I'd like to book a cleaning appointment for tomorrow. My email is lead.a@example.com</textarea>
+    <div class="examples" id="examples"></div>
+    <button class="run" id="run">Run</button>
+  </div>
+
+  <h2>Chat</h2>
+  <div class="card chat" id="chat"></div>
+
+  <h2>Task record the assistant creates</h2>
+  <pre id="task"></pre>
+
+  <h2>How the real build works</h2>
+  <ol>
+    <li>We review and finish your ChatGPT/Gemini-built code and add the chat widget to your website.</li>
+    <li>Each message goes to your PHP backend, which calls the OpenAI or Gemini API to understand the request and pull out details like email, date and order number.</li>
+    <li>Rules like the ones in this sample decide what is still missing and what the assistant asks next.</li>
+    <li>Completed requests are saved as tasks in your database and a confirmation email goes to the customer.</li>
+    <li>The app is deployed to your server with HTTPS, logging and error handling so it stays stable in production.</li>
+  </ol>
+</main>
+<footer>Sample by Merchient</footer>
+
+<script>
+window.sampleLogic = function (input) {
+  var msg = String((input && input.message) || "").trim();
+  if (!msg) {
+    return { reply: "Hi! Tell me what you need help with and I'll take it from there.", task: null };
+  }
+  var low = msg.toLowerCase();
+  var type = "general";
+  if (/\b(refund|return|money back)\b/.test(low)) type = "refund";
+  else if (/\b(broken|repair|fix|not working|leak)\b/.test(low)) type = "repair";
+  else if (/\b(book|booking|appointment|schedule)\b/.test(low)) type = "booking";
+  else if (/\b(quote|price|cost|estimate)\b/.test(low)) type = "quote";
+
+  var em = msg.match(/[a-z0-9._%+-]+@[a-z0-9.-]+\.[a-z]{2,}/i);
+  var email = em ? em[0].toLowerCase() : null;
+  var dm = low.match(/\b(\d{4}-\d{2}-\d{2}|today|tomorrow|monday|tuesday|wednesday|thursday|friday|saturday|sunday)\b/);
+  var date = dm ? dm[1] : null;
+  var om = msg.match(/\b([a-z]{2}-\d{3,6})\b/i);
+  var order = om ? om[1].toUpperCase() : null;
+  var priority = /\b(urgent|asap|emergency|today)\b/.test(low) ? "high" : "normal";
+
+  var required = { booking: ["email", "date"], repair: ["email"], refund: ["email", "order"], quote: ["email"], general: ["email"] }[type];
+  var have = { email: email, date: date, order: order };
+  var missing = required.filter(function (f) { return !have[f]; });
+  var labels = { email: "email address", date: "preferred date", order: "order number" };
+
+  var base = {
+    booking: "I can book that for you",
+    repair: "Sorry to hear something isn't working, I'll log a repair",
+    refund: "I can help with a refund",
+    quote: "Happy to put together a quote",
+    general: "Thanks for your message, I'll pass it to the team"
+  }[type];
+
+  var reply;
+  if (missing.length) {
+    var names = missing.map(function (f) { return labels[f]; });
+    var list = names.length === 1 ? names[0] : names.slice(0, -1).join(", ") + " and " + names[names.length - 1];
+    reply = base + ". To continue, please share your " + list + ".";
+  } else {
+    reply = base + ". Your request is logged" + (priority === "high" ? " as urgent" : "") +
+      " and a confirmation will go to " + email + ".";
+  }
+
+  return {
+    reply: reply,
+    task: {
+      type: type,
+      priority: priority,
+      status: missing.length ? "needs_info" : "ready",
+      email: email,
+      date: date,
+      order: order,
+      missing: missing,
+      summary: msg.slice(0, 140)
+    }
+  };
+};
+
+window.SAMPLE_TESTS = [
+  {
+    input: { message: "Hi, I'd like to book a cleaning appointment for tomorrow. My email is lead.a@example.com" },
+    expect: {
+      reply: "I can book that for you. Your request is logged and a confirmation will go to lead.a@example.com.",
+      task: { type: "booking", priority: "normal", status: "ready", email: "lead.a@example.com", date: "tomorrow", order: null, missing: [],
+        summary: "Hi, I'd like to book a cleaning appointment for tomorrow. My email is lead.a@example.com" }
+    }
+  },
+  {
+    input: { message: "I want a refund please, reach me at buyer.b@example.com" },
+    expect: {
+      reply: "I can help with a refund. To continue, please share your order number.",
+      task: { type: "refund", priority: "normal", status: "needs_info", email: "buyer.b@example.com", date: null, order: null, missing: ["order"],
+        summary: "I want a refund please, reach me at buyer.b@example.com" }
+    }
+  },
+  {
+    input: { message: "URGENT: the heater is broken today, order NW-10422, contact c.client@example.com" },
+    expect: {
+      reply: "Sorry to hear something isn't working, I'll log a repair. Your request is logged as urgent and a confirmation will go to c.client@example.com.",
+      task: { type: "repair", priority: "high", status: "ready", email: "c.client@example.com", date: "today", order: "NW-10422", missing: [],
+        summary: "URGENT: the heater is broken today, order NW-10422, contact c.client@example.com" }
+    }
+  },
+  {
+    input: { message: "Can I schedule a visit?" },
+    expect: {
+      reply: "I can book that for you. To continue, please share your email address and preferred date.",
+      task: { type: "booking", priority: "normal", status: "needs_info", email: null, date: null, order: null, missing: ["email", "date"],
+        summary: "Can I schedule a visit?" }
+    }
+  },
+  {
+    input: { message: "   " },
+    expect: { reply: "Hi! Tell me what you need help with and I'll take it from there.", task: null }
+  }
+];
+
+(function () {
+  var examples = [
+    "Hi, I'd like to book a cleaning appointment for tomorrow. My email is lead.a@example.com",
+    "I want a refund please, reach me at buyer.b@example.com",
+    "URGENT: the heater is broken today, order NW-10422, contact c.client@example.com",
+    "Can I get a quote for 3 rooms? d.lead@example.com",
+    "Can I schedule a visit?"
+  ];
+  var box = document.getElementById("examples");
+  var msgEl = document.getElementById("msg");
+  examples.forEach(function (t, i) {
+    var b = document.createElement("button");
+    b.type = "button";
+    b.textContent = "Example " + (i + 1);
+    b.title = t;
+    b.onclick = function () { msgEl.value = t; run(); };
+    box.appendChild(b);
+  });
+  function bubble(text, cls) {
+    var d = document.createElement("div");
+    d.className = "bubble " + cls;
+    d.textContent = text;
+    return d;
+  }
+  function run() {
+    var out = window.sampleLogic({ message: msgEl.value });
+    var chat = document.getElementById("chat");
+    chat.innerHTML = "";
+    if (msgEl.value.trim()) chat.appendChild(bubble(msgEl.value.trim(), "user"));
+    chat.appendChild(bubble(out.reply, "bot"));
+    document.getElementById("task").textContent = out.task ? JSON.stringify(out.task, null, 2) : "No task created yet.";
+  }
+  document.getElementById("run").onclick = run;
+  run();
+})();
+</script>
+<!-- factory-selftest --><script>/* factory-selftest: runs the sample's own checks in the browser. The checker reads #selftest. */
+(function () {
+  var errors = [];
+  window.addEventListener('error', function (e) { errors.push(String(e.message || e)); });
+  function eq(a, b) { return JSON.stringify(a) === JSON.stringify(b); }
+  window.addEventListener('load', async function () {
+    var box = document.createElement('div');
+    box.id = 'selftest';
+    var tests = window.SAMPLE_TESTS || [], fn = window.sampleLogic, pass = 0, notes = [];
+    if (typeof fn !== 'function' || !tests.length) {
+      box.dataset.result = 'fail';
+      box.textContent = 'Self-test: the page has no sampleLogic or SAMPLE_TESTS';
+    } else {
+      for (var i = 0; i < tests.length; i++) {
+        var t = tests[i];
+        try {
+          var got = await fn(t.input);
+          if (eq(got, t.expect)) pass++;
+          else notes.push('check ' + (i + 1) + ': expected ' + JSON.stringify(t.expect) + ', got ' + JSON.stringify(got));
+        } catch (e) { notes.push('check ' + (i + 1) + ' threw: ' + e.message); }
+      }
+      box.dataset.result = (pass === tests.length && !errors.length) ? 'pass' : 'fail';
+      box.textContent = 'Self-test: ' + pass + ' of ' + tests.length + ' checks passed on the sample data'
+        + (notes.length ? ' (' + notes.join('; ') + ')' : '') + (errors.length ? ' Page errors: ' + errors.join('; ') : '');
+    }
+    box.style.cssText = 'font:12px/1.4 system-ui,sans-serif;color:#667;max-width:760px;margin:32px auto 16px;padding:10px 14px;border-top:1px solid #e3e3ea';
+    document.body.appendChild(box);
+  });
+})();
+</script></body>
+</html>
