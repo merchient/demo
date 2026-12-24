@@ -1,0 +1,364 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Website text to Excel, one sheet per page</title>
+<style>
+  :root { --accent: #1f7a4d; --ink: #1d2327; --muted: #5f6b73; --line: #dde3e7; --bg: #f7f9fa; }
+  * { box-sizing: border-box; }
+  body { margin: 0; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif; color: var(--ink); background: var(--bg); line-height: 1.5; }
+  main { max-width: 760px; margin: 0 auto; padding: 32px 18px 48px; }
+  h1 { font-size: 1.6rem; margin: 0 0 6px; }
+  .sub { color: var(--muted); margin: 0 0 28px; }
+  h2 { font-size: 1.1rem; margin: 32px 0 12px; }
+  .card { background: #fff; border: 1px solid var(--line); border-radius: 10px; padding: 16px; margin-bottom: 14px; }
+  label { display: block; font-size: 0.85rem; color: var(--muted); margin: 8px 0 4px; }
+  input[type=text], textarea, select { width: 100%; font: inherit; font-size: 0.92rem; padding: 8px 10px; border: 1px solid var(--line); border-radius: 6px; background: #fff; }
+  textarea { min-height: 110px; font-family: ui-monospace, Menlo, Consolas, monospace; font-size: 0.82rem; }
+  .row { display: flex; gap: 10px; flex-wrap: wrap; align-items: center; }
+  button { font: inherit; padding: 9px 16px; border-radius: 6px; border: 1px solid var(--accent); background: #fff; color: var(--accent); cursor: pointer; }
+  button.primary { background: var(--accent); color: #fff; }
+  button.small { padding: 4px 10px; font-size: 0.82rem; }
+  .pagehead { display: flex; justify-content: space-between; align-items: center; font-weight: 600; }
+  .tabs { display: flex; gap: 2px; flex-wrap: wrap; border-top: 1px solid var(--line); padding-top: 6px; margin-top: 10px; }
+  .tab { padding: 5px 12px; font-size: 0.85rem; border: 1px solid var(--line); border-top: none; border-radius: 0 0 6px 6px; background: #eef1f3; color: var(--ink); cursor: pointer; }
+  .tab.on { background: #fff; color: var(--accent); font-weight: 600; border-bottom: 2px solid var(--accent); }
+  .sheetwrap { overflow-x: auto; max-height: 360px; overflow-y: auto; border: 1px solid var(--line); border-radius: 6px; background: #fff; }
+  table { border-collapse: collapse; width: 100%; font-size: 0.88rem; }
+  th, td { border: 1px solid var(--line); padding: 5px 8px; text-align: left; vertical-align: top; }
+  th { background: #eef5f1; }
+  td.n { color: var(--muted); width: 48px; }
+  .stat { color: var(--muted); font-size: 0.9rem; margin: 8px 0; }
+  ol li { margin-bottom: 6px; }
+  footer { text-align: center; color: var(--muted); font-size: 0.85rem; padding: 24px 0; }
+</style>
+</head>
+<body>
+<main>
+  <h1>Copy every page of a website into Excel, one worksheet per page</h1>
+  <p class="sub">A working sample on made-up data. The real build connects to your website and Microsoft Excel.</p>
+
+  <h2>1. Pages from the site</h2>
+  <div class="row" style="margin-bottom:12px">
+    <select id="preset" style="max-width:280px">
+      <option value="bakery">Sample site: Northwind Bakery</option>
+      <option value="clinic">Sample site: Lakeside Clinic</option>
+    </select>
+    <button class="small" id="loadPreset">Load sample</button>
+    <button class="small" id="addPage">Add a page</button>
+  </div>
+  <div id="pages"></div>
+  <button class="primary" id="run">Run: build workbook</button>
+
+  <h2>2. Excel workbook preview</h2>
+  <div class="card">
+    <div class="stat" id="stat">Press Run to build the workbook.</div>
+    <div class="sheetwrap" id="sheet"></div>
+    <div class="tabs" id="tabs"></div>
+    <div class="row" style="margin-top:12px">
+      <button class="small" id="download">Download workbook (.xls)</button>
+    </div>
+  </div>
+
+  <h2>How the real build works</h2>
+  <ol>
+    <li>Crawl the website from its home page and sitemap to list every page URL.</li>
+    <li>Load each page in a real browser so text added by scripts is captured too.</li>
+    <li>Keep only visible text (skip scripts, styles, hidden blocks) in reading order, one line per heading, paragraph or list item.</li>
+    <li>Write an Excel workbook: an Index sheet with every page, then one worksheet per page holding its full text.</li>
+    <li>Spot-check each sheet against the live page and deliver the .xlsx file.</li>
+  </ol>
+</main>
+<footer>Sample by Merchient</footer>
+
+<script>
+(function () {
+  function decodeEntities(s) {
+    return s
+      .replace(/&nbsp;/gi, " ")
+      .replace(/&ndash;/gi, "–")
+      .replace(/&mdash;/gi, "—")
+      .replace(/&copy;/gi, "©")
+      .replace(/&rsquo;/gi, "’")
+      .replace(/&lsquo;/gi, "‘")
+      .replace(/&rdquo;/gi, "”")
+      .replace(/&ldquo;/gi, "“")
+      .replace(/&lt;/gi, "<")
+      .replace(/&gt;/gi, ">")
+      .replace(/&quot;/gi, "\"")
+      .replace(/&#39;|&apos;/gi, "'")
+      .replace(/&#(\d+);/g, function (m, d) { return String.fromCharCode(parseInt(d, 10)); })
+      .replace(/&amp;/gi, "&");
+  }
+
+  function extractLines(html) {
+    var s = String(html || "");
+    s = s.replace(/<!\-\-[\s\S]*?\-\->/g, "");
+    s = s.replace(/<(script|style|noscript|template)\b[\s\S]*?<\/\1\s*>/gi, "");
+    s = s.replace(/<br\s*\/?>/gi, "\n");
+    s = s.replace(/<\/?(p|div|h[1-6]|li|ul|ol|tr|table|section|article|header|footer|nav|main|aside|blockquote|title|figcaption|dt|dd|form|label|button)\b[^>]*>/gi, "\n");
+    s = s.replace(/<\/(td|th)\s*>/gi, " ");
+    s = s.replace(/<[^>]*>/g, "");
+    s = decodeEntities(s);
+    return s.split("\n")
+      .map(function (l) { return l.replace(/\s+/g, " ").trim(); })
+      .filter(function (l) { return l.length > 0; });
+  }
+
+  function sheetName(url, used) {
+    var path = String(url || "")
+      .replace(/^[a-z]+:\/\/[^\/]*/i, "")
+      .replace(/[?#].*$/, "");
+    var parts = path.split("/").filter(function (p) { return p.length > 0; });
+    var name = parts.length ? parts.join(" - ") : "Home";
+    name = name.replace(/[\[\]:*?\/\\]/g, " ").replace(/\s+/g, " ").trim();
+    if (!name) name = "Page";
+    name = name.slice(0, 31);
+    var base = name, n = 2;
+    while (used[name.toLowerCase()]) {
+      var suf = " (" + n + ")";
+      name = base.slice(0, 31 - suf.length) + suf;
+      n++;
+    }
+    used[name.toLowerCase()] = true;
+    return name;
+  }
+
+  window.sampleLogic = function (input) {
+    var pages = (input && input.pages) || [];
+    var used = { "index": true };
+    var index = { name: "Index", rows: [["Sheet", "URL", "Lines"]] };
+    var sheets = [index];
+    var total = 0;
+    pages.forEach(function (p) {
+      var name = sheetName(p.url, used);
+      var lines = extractLines(p.html);
+      var rows = [["Line", "Text"]];
+      lines.forEach(function (l, i) { rows.push([i + 1, l]); });
+      index.rows.push([name, p.url, lines.length]);
+      sheets.push({ name: name, rows: rows });
+      total += lines.length;
+    });
+    return { sheets: sheets, totalLines: total };
+  };
+
+  window.SAMPLE_TESTS = [
+    {
+      input: { pages: [{ url: "https://shop.example.com/", html: "<h1>Welcome</h1><p>Fresh bread daily.</p>" }] },
+      expect: {
+        sheets: [
+          { name: "Index", rows: [["Sheet", "URL", "Lines"], ["Home", "https://shop.example.com/", 2]] },
+          { name: "Home", rows: [["Line", "Text"], [1, "Welcome"], [2, "Fresh bread daily."]] }
+        ],
+        totalLines: 2
+      }
+    },
+    {
+      input: { pages: [{ url: "https://shop.example.com/about-us?ref=x", html: "<title>About</title><script>var a=1;<\/script><p>Tom &amp; Ann&#39;s   shop</p><br>Since 1999" }] },
+      expect: {
+        sheets: [
+          { name: "Index", rows: [["Sheet", "URL", "Lines"], ["about-us", "https://shop.example.com/about-us?ref=x", 3]] },
+          { name: "about-us", rows: [["Line", "Text"], [1, "About"], [2, "Tom & Ann's shop"], [3, "Since 1999"]] }
+        ],
+        totalLines: 3
+      }
+    },
+    {
+      input: { pages: [
+        { url: "https://shop.example.com/menu/cakes", html: "<li>Lemon</li>" },
+        { url: "https://shop.example.com/menu/cakes/", html: "<li>Plum</li>" }
+      ] },
+      expect: {
+        sheets: [
+          { name: "Index", rows: [["Sheet", "URL", "Lines"], ["menu - cakes", "https://shop.example.com/menu/cakes", 1], ["menu - cakes (2)", "https://shop.example.com/menu/cakes/", 1]] },
+          { name: "menu - cakes", rows: [["Line", "Text"], [1, "Lemon"]] },
+          { name: "menu - cakes (2)", rows: [["Line", "Text"], [1, "Plum"]] }
+        ],
+        totalLines: 2
+      }
+    },
+    {
+      input: { pages: [{ url: "https://shop.example.com/blank", html: "<div>   </div>" }] },
+      expect: {
+        sheets: [
+          { name: "Index", rows: [["Sheet", "URL", "Lines"], ["blank", "https://shop.example.com/blank", 0]] },
+          { name: "blank", rows: [["Line", "Text"]] }
+        ],
+        totalLines: 0
+      }
+    },
+    {
+      input: { pages: [] },
+      expect: { sheets: [{ name: "Index", rows: [["Sheet", "URL", "Lines"]] }], totalLines: 0 }
+    }
+  ];
+
+  var PRESETS = {
+    bakery: [
+      { url: "https://northwind-bakery.example.com/", html:
+        "<header><nav><a href=\"/\">Home</a> <a href=\"/menu\">Menu</a> <a href=\"/contact\">Contact</a></nav></header>\n" +
+        "<main><h1>Northwind Bakery</h1>\n<p>Sourdough, pastries and cakes baked fresh every morning.</p>\n" +
+        "<p>Open Tuesday to Sunday, 7am &ndash; 3pm.</p></main>\n<script>trackVisit();<\/script>\n" +
+        "<footer><p>&copy; Northwind Bakery</p></footer>" },
+      { url: "https://northwind-bakery.example.com/menu", html:
+        "<h1>Our Menu</h1>\n<h2>Breads</h2>\n<ul><li>Country sourdough</li><li>Seeded rye</li></ul>\n" +
+        "<h2>Pastries</h2>\n<ul><li>Butter croissant</li><li>Almond &amp; pear tart</li></ul>\n" +
+        "<style>.x{color:red}</style>" },
+      { url: "https://northwind-bakery.example.com/contact", html:
+        "<h1>Contact us</h1>\n<p>Email: hello@example.com</p>\n<p>12 Mill Lane, Harbour Town</p>\n" +
+        "<" + "!-" + "- old address hidden -" + "->\n<form><label>Your message</label><button>Send</button></form>" }
+    ],
+    clinic: [
+      { url: "https://lakeside-clinic.example.com/", html:
+        "<h1>Lakeside Clinic</h1>\n<p>Friendly family care for all ages.</p>\n<p>New patients welcome.</p>" },
+      { url: "https://lakeside-clinic.example.com/services/physio", html:
+        "<h1>Physiotherapy</h1>\n<p>Sessions last 45 minutes.</p>\n<table><tr><th>Day</th><th>Hours</th></tr><tr><td>Mon</td><td>9-5</td></tr></table>" },
+      { url: "https://lakeside-clinic.example.com/faq", html:
+        "<h1>FAQ</h1>\n<h3>Do I need a referral?</h3>\n<p>No, you can book directly.</p>\n<h3>Is parking available?</h3>\n<p>Yes, free parking at the rear.</p>" }
+    ]
+  };
+
+  var pagesEl = document.getElementById("pages");
+  var current = null;
+  var activeSheet = 0;
+
+  function esc(s) {
+    return String(s).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
+  }
+
+  function addPageCard(p) {
+    var card = document.createElement("div");
+    card.className = "card page";
+    card.innerHTML =
+      "<div class=\"pagehead\"><span>Page</span><button class=\"small rm\">Remove</button></div>" +
+      "<label>Page URL</label><input type=\"text\" class=\"url\">" +
+      "<label>Page HTML (as fetched)</label><textarea class=\"html\"></textarea>";
+    card.querySelector(".url").value = p.url;
+    card.querySelector(".html").value = p.html;
+    card.querySelector(".rm").addEventListener("click", function () { card.parentNode.removeChild(card); });
+    pagesEl.appendChild(card);
+  }
+
+  function loadPreset(key) {
+    pagesEl.innerHTML = "";
+    PRESETS[key].forEach(addPageCard);
+  }
+
+  function readPages() {
+    var out = [];
+    var cards = pagesEl.querySelectorAll(".page");
+    for (var i = 0; i < cards.length; i++) {
+      out.push({ url: cards[i].querySelector(".url").value, html: cards[i].querySelector(".html").value });
+    }
+    return out;
+  }
+
+  function renderSheet() {
+    var tabs = document.getElementById("tabs");
+    var sheetEl = document.getElementById("sheet");
+    tabs.innerHTML = "";
+    current.sheets.forEach(function (s, i) {
+      var b = document.createElement("button");
+      b.className = "tab" + (i === activeSheet ? " on" : "");
+      b.textContent = s.name;
+      b.addEventListener("click", function () { activeSheet = i; renderSheet(); });
+      tabs.appendChild(b);
+    });
+    var s = current.sheets[activeSheet];
+    var h = "<table>";
+    s.rows.forEach(function (r, ri) {
+      h += "<tr>";
+      r.forEach(function (c, ci) {
+        if (ri === 0) h += "<th>" + esc(c) + "</th>";
+        else h += "<td" + (ci === 0 && typeof c === "number" ? " class=\"n\"" : "") + ">" + esc(c) + "</td>";
+      });
+      h += "</tr>";
+    });
+    h += "</table>";
+    if (s.rows.length === 1) h += "<p class=\"stat\" style=\"padding:0 8px\">No visible text found on this page.</p>";
+    sheetEl.innerHTML = h;
+  }
+
+  function run() {
+    current = window.sampleLogic({ pages: readPages() });
+    activeSheet = current.sheets.length > 1 ? 1 : 0;
+    document.getElementById("stat").textContent =
+      (current.sheets.length - 1) + " page sheet(s) plus an Index sheet, " + current.totalLines + " lines of text in total.";
+    renderSheet();
+  }
+
+  function xmlEsc(s) {
+    return String(s).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
+  }
+
+  function download() {
+    if (!current) run();
+    var x = "<?xml version=\"1.0\"?>\n<Workbook xmlns=\"urn:schemas-microsoft-com:office:spreadsheet\" xmlns:ss=\"urn:schemas-microsoft-com:office:spreadsheet\">\n";
+    current.sheets.forEach(function (s) {
+      x += "<Worksheet ss:Name=\"" + xmlEsc(s.name) + "\"><Table>\n";
+      s.rows.forEach(function (r) {
+        x += "<Row>";
+        r.forEach(function (c) {
+          var t = typeof c === "number" ? "Number" : "String";
+          x += "<Cell><Data ss:Type=\"" + t + "\">" + xmlEsc(c) + "</Data></Cell>";
+        });
+        x += "</Row>\n";
+      });
+      x += "</Table></Worksheet>\n";
+    });
+    x += "</Workbook>";
+    var blob = new Blob([x], { type: "application/vnd.ms-excel" });
+    var a = document.createElement("a");
+    a.href = URL.createObjectURL(blob);
+    a.download = "website-text.xls";
+    document.body.appendChild(a);
+    a.click();
+    document.body.removeChild(a);
+  }
+
+  document.getElementById("loadPreset").addEventListener("click", function () {
+    loadPreset(document.getElementById("preset").value);
+    run();
+  });
+  document.getElementById("addPage").addEventListener("click", function () {
+    addPageCard({ url: "https://northwind-bakery.example.com/new-page", html: "<h1>New page</h1>\n<p>Type or paste page HTML here.</p>" });
+  });
+  document.getElementById("run").addEventListener("click", run);
+  document.getElementById("download").addEventListener("click", download);
+
+  loadPreset("bakery");
+  run();
+})();
+</script>
+<!-- factory-selftest --><script>/* factory-selftest: runs the sample's own checks in the browser. The checker reads #selftest. */
+(function () {
+  var errors = [];
+  window.addEventListener('error', function (e) { errors.push(String(e.message || e)); });
+  function eq(a, b) { return JSON.stringify(a) === JSON.stringify(b); }
+  window.addEventListener('load', async function () {
+    var box = document.createElement('div');
+    box.id = 'selftest';
+    var tests = window.SAMPLE_TESTS || [], fn = window.sampleLogic, pass = 0, notes = [];
+    if (typeof fn !== 'function' || !tests.length) {
+      box.dataset.result = 'fail';
+      box.textContent = 'Self-test: the page has no sampleLogic or SAMPLE_TESTS';
+    } else {
+      for (var i = 0; i < tests.length; i++) {
+        var t = tests[i];
+        try {
+          var got = await fn(t.input);
+          if (eq(got, t.expect)) pass++;
+          else notes.push('check ' + (i + 1) + ': expected ' + JSON.stringify(t.expect) + ', got ' + JSON.stringify(got));
+        } catch (e) { notes.push('check ' + (i + 1) + ' threw: ' + e.message); }
+      }
+      box.dataset.result = (pass === tests.length && !errors.length) ? 'pass' : 'fail';
+      box.textContent = 'Self-test: ' + pass + ' of ' + tests.length + ' checks passed on the sample data'
+        + (notes.length ? ' (' + notes.join('; ') + ')' : '') + (errors.length ? ' Page errors: ' + errors.join('; ') : '');
+    }
+    box.style.cssText = 'font:12px/1.4 system-ui,sans-serif;color:#667;max-width:760px;margin:32px auto 16px;padding:10px 14px;border-top:1px solid #e3e3ea';
+    document.body.appendChild(box);
+  });
+})();
+</script></body>
+</html>
