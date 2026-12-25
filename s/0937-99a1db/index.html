@@ -1,0 +1,259 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Amazon Ads campaign check and daily account-health alert</title>
+<style>
+  :root { --accent: #d9730d; --ink: #1f2328; --muted: #5b636b; --line: #e3e6ea; --bg: #fafaf8; }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--ink);
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif; line-height: 1.55; }
+  main { max-width: 760px; margin: 0 auto; padding: 40px 20px 24px; }
+  h1 { font-size: 1.6rem; line-height: 1.25; margin: 0 0 8px; }
+  .sub { color: var(--muted); margin: 0 0 32px; }
+  h2 { font-size: 1.1rem; margin: 32px 0 12px; }
+  label { display: block; font-weight: 600; margin: 18px 0 6px; font-size: .95rem; }
+  .hint { color: var(--muted); font-weight: 400; font-size: .85rem; }
+  textarea, input { width: 100%; font: inherit; font-size: .9rem; padding: 10px 12px; border: 1px solid var(--line);
+    border-radius: 8px; background: #fff; color: var(--ink); }
+  textarea { min-height: 130px; font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; }
+  .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 12px; }
+  .grid label { margin-top: 0; font-weight: 500; font-size: .85rem; }
+  button { margin-top: 22px; background: var(--accent); color: #fff; border: 0; border-radius: 8px;
+    padding: 11px 26px; font: inherit; font-weight: 600; cursor: pointer; }
+  button:hover { filter: brightness(.95); }
+  .panel { background: #fff; border: 1px solid var(--line); border-radius: 10px; padding: 18px; margin-top: 24px; }
+  table { width: 100%; border-collapse: collapse; font-size: .9rem; }
+  th, td { text-align: left; padding: 8px 6px; border-bottom: 1px solid var(--line); vertical-align: top; }
+  th { color: var(--muted); font-weight: 600; font-size: .8rem; text-transform: uppercase; letter-spacing: .03em; }
+  .tag { display: inline-block; padding: 1px 8px; border-radius: 99px; font-size: .78rem; font-weight: 600; background: #eef0f2; }
+  .tag.cut_bid, .tag.lower_bid { background: #fde8e4; color: #a3321c; }
+  .tag.raise_bid, .tag.raise_budget { background: #e3f4e8; color: #1d6b37; }
+  .alert { white-space: pre-wrap; background: #fff7ef; border-left: 4px solid var(--accent); padding: 12px 14px; border-radius: 6px; margin: 0; }
+  .err { color: #a3321c; }
+  ol { padding-left: 20px; } ol li { margin-bottom: 6px; }
+  footer { text-align: center; color: var(--muted); font-size: .85rem; padding: 30px 0 40px; }
+  .scroll { overflow-x: auto; }
+</style>
+</head>
+<body>
+<main>
+  <h1>Check my Amazon Ads campaigns and send a daily account-health alert</h1>
+  <p class="sub">A working sample on made-up data. The real build connects to Amazon Seller Central, the Amazon Ads API and Claude.</p>
+
+  <label for="rows">Campaign rows (yesterday) <span class="hint">name, spend, sales, daily budget</span></label>
+  <textarea id="rows">Brand - Bamboo Cutting Board,48,240,50
+Auto - Kitchen Towels,60,120,100
+Broad - Silicone Lids,25,0,40
+Exact - Knife Sharpener,30,100,80</textarea>
+
+  <label for="target">Target ACOS (%)</label>
+  <input id="target" type="number" step="0.1" value="30">
+
+  <label>Account health (Seller Central, %)</label>
+  <div class="grid">
+    <div><label for="odr">Order defect rate</label><input id="odr" type="number" step="0.1" value="0.4"></div>
+    <div><label for="late">Late shipment rate</label><input id="late" type="number" step="0.1" value="4.6"></div>
+    <div><label for="cancel">Cancellation rate</label><input id="cancel" type="number" step="0.1" value="1"></div>
+    <div><label for="track">Valid tracking rate</label><input id="track" type="number" step="0.1" value="97"></div>
+  </div>
+
+  <button id="run" type="button">Run the agent</button>
+
+  <div class="panel" id="out" aria-live="polite"></div>
+
+  <h2>Rules the agent follows</h2>
+  <ol>
+    <li>No sales and spend of 20 or more: cut the bid 30%. Less spend than that: wait for more data.</li>
+    <li>ACOS more than 25% above target: lower the bid 15%.</li>
+    <li>ACOS more than 25% below target and 90%+ of budget used: raise the budget 20%.</li>
+    <li>ACOS more than 25% below target otherwise: raise the bid 10%.</li>
+    <li>Health limits: order defects under 1%, late shipments under 4%, cancellations under 2.5%, valid tracking at least 95%.</li>
+  </ol>
+
+  <h2>How the real build works</h2>
+  <ol>
+    <li>Each morning a scheduled job pulls campaign reports from the Amazon Ads API and account-health, inventory and order data from the Seller Central (SP-API) for each North America marketplace.</li>
+    <li>The same rules as above score every campaign; Claude writes the plain-English summary and flags anything odd.</li>
+    <li>Bid and budget changes are queued for your approval, then pushed back through the Amazon Ads API.</li>
+    <li>The daily alert goes to email or Slack, and every run is logged to a sheet for reporting.</li>
+  </ol>
+</main>
+<footer>Sample by Merchient</footer>
+
+<script>
+(function () {
+  function r1(x) { return Math.round(x * 10) / 10; }
+  function r2(x) { return Math.round(x * 100) / 100; }
+  function plural(n, word) { return n + " " + word + (n === 1 ? "" : "s"); }
+
+  window.sampleLogic = function (input) {
+    var target = Number(input.targetAcos);
+    var campaigns = input.campaigns || [];
+    var h = input.health || {};
+    var rows = [];
+    var totalSpend = 0, totalSales = 0, changes = 0;
+
+    campaigns.forEach(function (c) {
+      var spend = Number(c.spend), sales = Number(c.sales), budget = Number(c.budget);
+      totalSpend += spend; totalSales += sales;
+      var acos = sales > 0 ? r1(spend / sales * 100) : null;
+      var action, change, reason;
+      if (sales <= 0) {
+        if (spend >= 20) { action = "cut_bid"; change = "Bid -30%"; reason = "Spend with no sales"; }
+        else { action = "hold"; change = "No change"; reason = "Not enough data yet"; }
+      } else if (acos > target * 1.25) {
+        action = "lower_bid"; change = "Bid -15%"; reason = "ACOS above target";
+      } else if (acos < target * 0.75 && spend >= budget * 0.9) {
+        action = "raise_budget"; change = "Budget " + budget + " to " + (Math.round(budget * 120) / 100); reason = "Under target and budget-limited";
+      } else if (acos < target * 0.75) {
+        action = "raise_bid"; change = "Bid +10%"; reason = "Under target, room to scale";
+      } else {
+        action = "hold"; change = "No change"; reason = "Near target";
+      }
+      if (action !== "hold") changes++;
+      rows.push({ name: c.name, acos: acos, action: action, change: change, reason: reason });
+    });
+
+    var issues = [];
+    if (Number(h.odr) >= 1) issues.push("Order defect rate " + Number(h.odr) + "% (limit 1%)");
+    if (Number(h.lateShipRate) >= 4) issues.push("Late shipment rate " + Number(h.lateShipRate) + "% (limit 4%)");
+    if (Number(h.cancelRate) >= 2.5) issues.push("Cancellation rate " + Number(h.cancelRate) + "% (limit 2.5%)");
+    if (Number(h.validTrackingRate) < 95) issues.push("Valid tracking rate " + Number(h.validTrackingRate) + "% (minimum 95%)");
+
+    totalSpend = r2(totalSpend); totalSales = r2(totalSales);
+    var totalAcos = totalSales > 0 ? r1(totalSpend / totalSales * 100) : null;
+
+    var alert = "Daily account check: ";
+    if (issues.length) alert += plural(issues.length, "issue") + ". " + issues.join(". ") + ". ";
+    else alert += "all health metrics within limits. ";
+    alert += "Ads: " + plural(campaigns.length, "campaign") + ", spend " + totalSpend + ", sales " + totalSales +
+      ", ACOS " + (totalAcos === null ? "n/a" : totalAcos + "%") + " vs target " + target + "%. " +
+      plural(changes, "change") + " recommended.";
+
+    return { rows: rows, totals: { spend: totalSpend, sales: totalSales, acos: totalAcos }, healthIssues: issues, alert: alert };
+  };
+
+  var okHealth = { odr: 0.2, lateShipRate: 1, cancelRate: 0.5, validTrackingRate: 99 };
+  window.SAMPLE_TESTS = [
+    {
+      input: { targetAcos: 30, campaigns: [
+        { name: "A", spend: 48, sales: 240, budget: 50 },
+        { name: "B", spend: 60, sales: 120, budget: 100 },
+        { name: "C", spend: 25, sales: 0, budget: 40 },
+        { name: "D", spend: 30, sales: 100, budget: 80 }
+      ], health: { odr: 0.4, lateShipRate: 4.6, cancelRate: 1, validTrackingRate: 97 } },
+      expect: {
+        rows: [
+          { name: "A", acos: 20, action: "raise_budget", change: "Budget 50 to 60", reason: "Under target and budget-limited" },
+          { name: "B", acos: 50, action: "lower_bid", change: "Bid -15%", reason: "ACOS above target" },
+          { name: "C", acos: null, action: "cut_bid", change: "Bid -30%", reason: "Spend with no sales" },
+          { name: "D", acos: 30, action: "hold", change: "No change", reason: "Near target" }
+        ],
+        totals: { spend: 163, sales: 460, acos: 35.4 },
+        healthIssues: ["Late shipment rate 4.6% (limit 4%)"],
+        alert: "Daily account check: 1 issue. Late shipment rate 4.6% (limit 4%). Ads: 4 campaigns, spend 163, sales 460, ACOS 35.4% vs target 30%. 3 changes recommended."
+      }
+    },
+    {
+      input: { targetAcos: 25, campaigns: [{ name: "E", spend: 10, sales: 100, budget: 50 }], health: okHealth },
+      expect: {
+        rows: [{ name: "E", acos: 10, action: "raise_bid", change: "Bid +10%", reason: "Under target, room to scale" }],
+        totals: { spend: 10, sales: 100, acos: 10 },
+        healthIssues: [],
+        alert: "Daily account check: all health metrics within limits. Ads: 1 campaign, spend 10, sales 100, ACOS 10% vs target 25%. 1 change recommended."
+      }
+    },
+    {
+      input: { targetAcos: 30, campaigns: [], health: { odr: 1.2, lateShipRate: 5, cancelRate: 3, validTrackingRate: 90 } },
+      expect: {
+        rows: [],
+        totals: { spend: 0, sales: 0, acos: null },
+        healthIssues: ["Order defect rate 1.2% (limit 1%)", "Late shipment rate 5% (limit 4%)", "Cancellation rate 3% (limit 2.5%)", "Valid tracking rate 90% (minimum 95%)"],
+        alert: "Daily account check: 4 issues. Order defect rate 1.2% (limit 1%). Late shipment rate 5% (limit 4%). Cancellation rate 3% (limit 2.5%). Valid tracking rate 90% (minimum 95%). Ads: 0 campaigns, spend 0, sales 0, ACOS n/a vs target 30%. 0 changes recommended."
+      }
+    },
+    {
+      input: { targetAcos: 30, campaigns: [{ name: "F", spend: 5, sales: 0, budget: 20 }], health: okHealth },
+      expect: {
+        rows: [{ name: "F", acos: null, action: "hold", change: "No change", reason: "Not enough data yet" }],
+        totals: { spend: 5, sales: 0, acos: null },
+        healthIssues: [],
+        alert: "Daily account check: all health metrics within limits. Ads: 1 campaign, spend 5, sales 0, ACOS n/a vs target 30%. 0 changes recommended."
+      }
+    }
+  ];
+
+  function esc(s) { return String(s).replace(/[&<>"]/g, function (c) { return { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]; }); }
+  var labels = { cut_bid: "Cut bid", lower_bid: "Lower bid", raise_bid: "Raise bid", raise_budget: "Raise budget", hold: "Hold" };
+
+  function run() {
+    var out = document.getElementById("out");
+    var lines = document.getElementById("rows").value.split("\n");
+    var campaigns = [], bad = [];
+    lines.forEach(function (line, i) {
+      if (!line.trim()) return;
+      var p = line.split(",").map(function (s) { return s.trim(); });
+      var spend = parseFloat(p[1]), sales = parseFloat(p[2]), budget = parseFloat(p[3]);
+      if (p.length < 4 || isNaN(spend) || isNaN(sales) || isNaN(budget)) { bad.push(i + 1); return; }
+      campaigns.push({ name: p[0], spend: spend, sales: sales, budget: budget });
+    });
+    var res = window.sampleLogic({
+      targetAcos: parseFloat(document.getElementById("target").value) || 0,
+      campaigns: campaigns,
+      health: {
+        odr: parseFloat(document.getElementById("odr").value) || 0,
+        lateShipRate: parseFloat(document.getElementById("late").value) || 0,
+        cancelRate: parseFloat(document.getElementById("cancel").value) || 0,
+        validTrackingRate: parseFloat(document.getElementById("track").value) || 0
+      }
+    });
+    var html = "";
+    if (bad.length) html += '<p class="err">Skipped line ' + bad.join(", ") + ' (needs name, spend, sales, budget).</p>';
+    html += '<h2 style="margin-top:0">Campaign analysis</h2><div class="scroll"><table><thead><tr><th>Campaign</th><th>ACOS</th><th>Action</th><th>Change</th><th>Why</th></tr></thead><tbody>';
+    if (!res.rows.length) html += '<tr><td colspan="5">No campaign rows.</td></tr>';
+    res.rows.forEach(function (r) {
+      html += "<tr><td>" + esc(r.name) + "</td><td>" + (r.acos === null ? "n/a" : r.acos + "%") +
+        '</td><td><span class="tag ' + r.action + '">' + labels[r.action] + "</span></td><td>" + esc(r.change) + "</td><td>" + esc(r.reason) + "</td></tr>";
+    });
+    html += "</tbody></table></div>";
+    html += '<h2>Daily alert the agent sends</h2><p class="alert">' + esc(res.alert) + "</p>";
+    out.innerHTML = html;
+  }
+
+  document.getElementById("run").addEventListener("click", run);
+  run();
+})();
+</script>
+<!-- factory-selftest --><script>/* factory-selftest: runs the sample's own checks in the browser. The checker reads #selftest. */
+(function () {
+  var errors = [];
+  window.addEventListener('error', function (e) { errors.push(String(e.message || e)); });
+  function eq(a, b) { return JSON.stringify(a) === JSON.stringify(b); }
+  window.addEventListener('load', async function () {
+    var box = document.createElement('div');
+    box.id = 'selftest';
+    var tests = window.SAMPLE_TESTS || [], fn = window.sampleLogic, pass = 0, notes = [];
+    if (typeof fn !== 'function' || !tests.length) {
+      box.dataset.result = 'fail';
+      box.textContent = 'Self-test: the page has no sampleLogic or SAMPLE_TESTS';
+    } else {
+      for (var i = 0; i < tests.length; i++) {
+        var t = tests[i];
+        try {
+          var got = await fn(t.input);
+          if (eq(got, t.expect)) pass++;
+          else notes.push('check ' + (i + 1) + ': expected ' + JSON.stringify(t.expect) + ', got ' + JSON.stringify(got));
+        } catch (e) { notes.push('check ' + (i + 1) + ' threw: ' + e.message); }
+      }
+      box.dataset.result = (pass === tests.length && !errors.length) ? 'pass' : 'fail';
+      box.textContent = 'Self-test: ' + pass + ' of ' + tests.length + ' checks passed on the sample data'
+        + (notes.length ? ' (' + notes.join('; ') + ')' : '') + (errors.length ? ' Page errors: ' + errors.join('; ') : '');
+    }
+    box.style.cssText = 'font:12px/1.4 system-ui,sans-serif;color:#667;max-width:760px;margin:32px auto 16px;padding:10px 14px;border-top:1px solid #e3e3ea';
+    document.body.appendChild(box);
+  });
+})();
+</script></body>
+</html>
