@@ -1,0 +1,287 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>EMI payment check: new payments in the last 15 minutes</title>
+<style>
+  :root { --accent: #0f7a5c; --ink: #1d2327; --muted: #5f6b73; --line: #e2e6e9; --bg: #f7f9fa; }
+  * { box-sizing: border-box; }
+  body { margin: 0; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif; color: var(--ink); background: #fff; line-height: 1.5; }
+  main { max-width: 760px; margin: 0 auto; padding: 32px 20px 48px; }
+  h1 { font-size: 1.6rem; line-height: 1.25; margin: 0 0 8px; }
+  .lead { color: var(--muted); margin: 0 0 28px; }
+  h2 { font-size: 1.1rem; margin: 32px 0 12px; }
+  label { display: block; font-weight: 600; font-size: .92rem; margin: 16px 0 6px; }
+  .hint { font-weight: 400; color: var(--muted); font-size: .85rem; }
+  input, textarea { width: 100%; font: inherit; font-size: .95rem; padding: 10px 12px; border: 1px solid var(--line); border-radius: 8px; background: var(--bg); }
+  textarea { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; min-height: 170px; }
+  .row { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+  .buttons { display: flex; gap: 10px; flex-wrap: wrap; margin-top: 20px; }
+  button { font: inherit; font-weight: 600; padding: 10px 18px; border-radius: 8px; border: 1px solid var(--accent); background: var(--accent); color: #fff; cursor: pointer; }
+  button.secondary { background: #fff; color: var(--accent); }
+  table { width: 100%; border-collapse: collapse; font-size: .92rem; }
+  th, td { text-align: left; padding: 8px 10px; border-bottom: 1px solid var(--line); }
+  th { color: var(--muted); font-weight: 600; }
+  .tag { display: inline-block; padding: 2px 8px; border-radius: 999px; font-size: .8rem; background: var(--bg); border: 1px solid var(--line); }
+  .tag.new { background: #e3f4ee; border-color: #b6e0d0; color: var(--accent); font-weight: 600; }
+  .tag.dup { background: #fff4e0; border-color: #f0d9a8; }
+  .msgs { display: grid; gap: 12px; }
+  .msg { background: #e7f8e9; border: 1px solid #c9ebcd; border-radius: 10px; padding: 12px 14px; white-space: pre-wrap; font-size: .95rem; max-width: 360px; }
+  .empty { color: var(--muted); font-style: italic; }
+  .panel { border: 1px solid var(--line); border-radius: 12px; padding: 16px 18px; margin-top: 12px; overflow-x: auto; }
+  ol { padding-left: 20px; }
+  ol li { margin-bottom: 8px; }
+  footer { margin-top: 40px; padding-top: 16px; border-top: 1px solid var(--line); color: var(--muted); font-size: .85rem; }
+  @media (max-width: 560px) { .row { grid-template-columns: 1fr; } h1 { font-size: 1.35rem; } }
+</style>
+</head>
+<body>
+<main>
+  <h1>Check each loan's EMI status, catch payments from the last 15 minutes, and send one WhatsApp alert per loan</h1>
+  <p class="lead">A working sample on made-up data. The real build connects to your Excel sheets, the lender website login, and WhatsApp.</p>
+
+  <label for="rows">Loan rows as read from the website
+    <span class="hint">: one per line, as Loan ID, overdue amount, paid amount, payment time (YYYY-MM-DD HH:MM)</span></label>
+  <textarea id="rows">LN-1001, 0, 4500, 2026-12-27 15:22
+LN-1002, 3200, 0,
+LN-1003, 0, 12500, 2026-12-27 15:16
+LN-1004, 0, 6000, 2026-12-27 14:40
+LN-1005, 0, 150000, 2026-12-27 15:28
+LN-1006, 0, 2750, 2026-12-27 15:25</textarea>
+
+  <div class="row">
+    <div>
+      <label for="now">Time of this check</label>
+      <input id="now" value="2026-12-27 15:30">
+    </div>
+    <div>
+      <label for="win">Window (minutes)</label>
+      <input id="win" type="number" min="1" value="15">
+    </div>
+  </div>
+
+  <label for="done">Already notified (record of processed loan IDs)
+    <span class="hint">: comma separated</span></label>
+  <input id="done" value="LN-1006">
+
+  <div class="buttons">
+    <button id="run">Run check</button>
+    <button id="next" class="secondary">Run next check (+5 min, keep record)</button>
+  </div>
+
+  <h2>Status of each loan</h2>
+  <div class="panel" id="results"></div>
+
+  <h2>Rows added to the second Excel sheet</h2>
+  <div class="panel" id="sheet"></div>
+
+  <h2>WhatsApp messages to send</h2>
+  <div class="panel"><div class="msgs" id="msgs"></div></div>
+
+  <h2>How the real build works</h2>
+  <ol>
+    <li>On a timer (for example every 5 minutes), read the loan IDs from your Excel sheet.</li>
+    <li>Log in to the lender website with your saved credentials and read each loan's overdue amount, payment time and paid amount.</li>
+    <li>Apply the rule shown above: overdue 0, paid within the last 15 minutes, and not already in the notified record.</li>
+    <li>Append each new loan to the second Excel sheet and to the notified record, so it is never alerted twice.</li>
+    <li>A second process reads the new rows and sends the WhatsApp message (via the WhatsApp Business API), marking each row as sent.</li>
+  </ol>
+
+  <footer>Sample by Merchient</footer>
+</main>
+
+<script>
+(function () {
+  function toMinutes(t) {
+    var m = /^(\d{4})-(\d{2})-(\d{2})\s+(\d{1,2}):(\d{2})$/.exec(String(t || "").trim());
+    if (!m) return null;
+    return Date.UTC(+m[1], +m[2] - 1, +m[3], +m[4], +m[5]) / 60000;
+  }
+  function inr(n) {
+    var s = String(Math.round(Number(n) || 0));
+    if (s.length <= 3) return "₹" + s;
+    var last3 = s.slice(-3), rest = s.slice(0, -3);
+    return "₹" + rest.replace(/\B(?=(\d{2})+(?!\d))/g, ",") + "," + last3;
+  }
+
+  window.sampleLogic = function (input) {
+    var now = toMinutes(input.now);
+    var win = Number(input.windowMinutes);
+    var seen = {};
+    var notifiedLog = (input.alreadyNotified || []).slice();
+    notifiedLog.forEach(function (id) { seen[id] = true; });
+    var results = [], secondSheet = [], messages = [];
+
+    (input.rows || []).forEach(function (r) {
+      var id = String(r.loanId).trim();
+      var status;
+      var t = toMinutes(r.paymentTime);
+      if (Number(r.overdue) !== 0) {
+        status = "not paid yet";
+      } else if (t === null) {
+        status = "missing payment time";
+      } else if (seen[id]) {
+        status = "duplicate, already notified";
+      } else {
+        var age = now - t;
+        if (age >= 0 && age <= win) {
+          status = "newly paid";
+          seen[id] = true;
+          notifiedLog.push(id);
+          var time = String(r.paymentTime).trim();
+          secondSheet.push({ loanId: id, paymentTime: time, paidAmount: Number(r.paidAmount) });
+          messages.push("EMI payment received\nLoan ID: " + id + "\nPayment time: " + time + "\nPaid amount: " + inr(r.paidAmount));
+        } else {
+          status = "paid outside window";
+        }
+      }
+      results.push({ loanId: id, status: status });
+    });
+
+    return { results: results, secondSheet: secondSheet, messages: messages, notifiedLog: notifiedLog };
+  };
+
+  window.SAMPLE_TESTS = [
+    {
+      input: { now: "2026-12-27 15:30", windowMinutes: 15, alreadyNotified: [], rows: [
+        { loanId: "LN-1001", overdue: 0, paidAmount: 4500, paymentTime: "2026-12-27 15:22" },
+        { loanId: "LN-1002", overdue: 3200, paidAmount: 0, paymentTime: "" }
+      ] },
+      expect: {
+        results: [ { loanId: "LN-1001", status: "newly paid" }, { loanId: "LN-1002", status: "not paid yet" } ],
+        secondSheet: [ { loanId: "LN-1001", paymentTime: "2026-12-27 15:22", paidAmount: 4500 } ],
+        messages: [ "EMI payment received\nLoan ID: LN-1001\nPayment time: 2026-12-27 15:22\nPaid amount: ₹4,500" ],
+        notifiedLog: [ "LN-1001" ]
+      }
+    },
+    {
+      input: { now: "2026-12-27 15:30", windowMinutes: 15, alreadyNotified: ["LN-1001"], rows: [
+        { loanId: "LN-1001", overdue: 0, paidAmount: 4500, paymentTime: "2026-12-27 15:22" },
+        { loanId: "LN-1003", overdue: 0, paidAmount: 12500, paymentTime: "2026-12-27 15:16" }
+      ] },
+      expect: {
+        results: [ { loanId: "LN-1001", status: "duplicate, already notified" }, { loanId: "LN-1003", status: "newly paid" } ],
+        secondSheet: [ { loanId: "LN-1003", paymentTime: "2026-12-27 15:16", paidAmount: 12500 } ],
+        messages: [ "EMI payment received\nLoan ID: LN-1003\nPayment time: 2026-12-27 15:16\nPaid amount: ₹12,500" ],
+        notifiedLog: [ "LN-1001", "LN-1003" ]
+      }
+    },
+    {
+      input: { now: "2026-12-27 15:30", windowMinutes: 15, alreadyNotified: [], rows: [
+        { loanId: "LN-2001", overdue: 0, paidAmount: 150000, paymentTime: "2026-12-27 15:15" },
+        { loanId: "LN-2002", overdue: 0, paidAmount: 5000, paymentTime: "2026-12-27 14:50" },
+        { loanId: "LN-2003", overdue: 0, paidAmount: 0, paymentTime: "" },
+        { loanId: "LN-2001", overdue: 0, paidAmount: 150000, paymentTime: "2026-12-27 15:15" }
+      ] },
+      expect: {
+        results: [
+          { loanId: "LN-2001", status: "newly paid" },
+          { loanId: "LN-2002", status: "paid outside window" },
+          { loanId: "LN-2003", status: "missing payment time" },
+          { loanId: "LN-2001", status: "duplicate, already notified" }
+        ],
+        secondSheet: [ { loanId: "LN-2001", paymentTime: "2026-12-27 15:15", paidAmount: 150000 } ],
+        messages: [ "EMI payment received\nLoan ID: LN-2001\nPayment time: 2026-12-27 15:15\nPaid amount: ₹1,50,000" ],
+        notifiedLog: [ "LN-2001" ]
+      }
+    },
+    {
+      input: { now: "2027-01-01 00:05", windowMinutes: 15, alreadyNotified: [], rows: [
+        { loanId: "LN-3001", overdue: 0, paidAmount: 999, paymentTime: "2026-12-31 23:55" },
+        { loanId: "LN-3002", overdue: 0, paidAmount: 2000, paymentTime: "2027-01-01 00:10" }
+      ] },
+      expect: {
+        results: [ { loanId: "LN-3001", status: "newly paid" }, { loanId: "LN-3002", status: "paid outside window" } ],
+        secondSheet: [ { loanId: "LN-3001", paymentTime: "2026-12-31 23:55", paidAmount: 999 } ],
+        messages: [ "EMI payment received\nLoan ID: LN-3001\nPayment time: 2026-12-31 23:55\nPaid amount: ₹999" ],
+        notifiedLog: [ "LN-3001" ]
+      }
+    }
+  ];
+
+  function esc(s) {
+    return String(s).replace(/[&<>"]/g, function (c) { return { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]; });
+  }
+  function parseRows(text) {
+    return text.split(/\n/).map(function (l) { return l.trim(); }).filter(Boolean).map(function (l) {
+      var p = l.split(",").map(function (x) { return x.trim(); });
+      return { loanId: p[0] || "", overdue: Number(p[1] || 0), paidAmount: Number(p[2] || 0), paymentTime: p[3] || "" };
+    });
+  }
+  function fmt(min) {
+    var d = new Date(min * 60000);
+    function z(n) { return (n < 10 ? "0" : "") + n; }
+    return d.getUTCFullYear() + "-" + z(d.getUTCMonth() + 1) + "-" + z(d.getUTCDate()) + " " + z(d.getUTCHours()) + ":" + z(d.getUTCMinutes());
+  }
+
+  var last = null;
+  function run() {
+    var input = {
+      now: document.getElementById("now").value,
+      windowMinutes: Number(document.getElementById("win").value) || 15,
+      alreadyNotified: document.getElementById("done").value.split(",").map(function (x) { return x.trim(); }).filter(Boolean),
+      rows: parseRows(document.getElementById("rows").value)
+    };
+    if (toMinutes(input.now) === null) {
+      document.getElementById("results").innerHTML = '<p class="empty">Enter the check time as YYYY-MM-DD HH:MM.</p>';
+      return;
+    }
+    var out = window.sampleLogic(input);
+    last = out;
+    var cls = { "newly paid": "new", "duplicate, already notified": "dup" };
+    document.getElementById("results").innerHTML = out.results.length ?
+      "<table><tr><th>Loan ID</th><th>Result</th></tr>" + out.results.map(function (r) {
+        return "<tr><td>" + esc(r.loanId) + '</td><td><span class="tag ' + (cls[r.status] || "") + '">' + esc(r.status) + "</span></td></tr>";
+      }).join("") + "</table>" : '<p class="empty">No rows.</p>';
+    document.getElementById("sheet").innerHTML = out.secondSheet.length ?
+      "<table><tr><th>Loan ID</th><th>Payment time</th><th>Paid amount</th></tr>" + out.secondSheet.map(function (r) {
+        return "<tr><td>" + esc(r.loanId) + "</td><td>" + esc(r.paymentTime) + "</td><td>" + esc(r.paidAmount) + "</td></tr>";
+      }).join("") + "</table>" : '<p class="empty">Nothing new this run.</p>';
+    document.getElementById("msgs").innerHTML = out.messages.length ?
+      out.messages.map(function (m) { return '<div class="msg">' + esc(m) + "</div>"; }).join("") :
+      '<p class="empty">No messages this run.</p>';
+  }
+
+  document.getElementById("run").addEventListener("click", run);
+  document.getElementById("next").addEventListener("click", function () {
+    if (!last) run();
+    document.getElementById("done").value = last.notifiedLog.join(", ");
+    var t = toMinutes(document.getElementById("now").value);
+    if (t !== null) document.getElementById("now").value = fmt(t + 5);
+    run();
+  });
+  run();
+})();
+</script>
+<!-- factory-selftest --><script>/* factory-selftest: runs the sample's own checks in the browser. The checker reads #selftest. */
+(function () {
+  var errors = [];
+  window.addEventListener('error', function (e) { errors.push(String(e.message || e)); });
+  function eq(a, b) { return JSON.stringify(a) === JSON.stringify(b); }
+  window.addEventListener('load', async function () {
+    var box = document.createElement('div');
+    box.id = 'selftest';
+    var tests = window.SAMPLE_TESTS || [], fn = window.sampleLogic, pass = 0, notes = [];
+    if (typeof fn !== 'function' || !tests.length) {
+      box.dataset.result = 'fail';
+      box.textContent = 'Self-test: the page has no sampleLogic or SAMPLE_TESTS';
+    } else {
+      for (var i = 0; i < tests.length; i++) {
+        var t = tests[i];
+        try {
+          var got = await fn(t.input);
+          if (eq(got, t.expect)) pass++;
+          else notes.push('check ' + (i + 1) + ': expected ' + JSON.stringify(t.expect) + ', got ' + JSON.stringify(got));
+        } catch (e) { notes.push('check ' + (i + 1) + ' threw: ' + e.message); }
+      }
+      box.dataset.result = (pass === tests.length && !errors.length) ? 'pass' : 'fail';
+      box.textContent = 'Self-test: ' + pass + ' of ' + tests.length + ' checks passed on the sample data'
+        + (notes.length ? ' (' + notes.join('; ') + ')' : '') + (errors.length ? ' Page errors: ' + errors.join('; ') : '');
+    }
+    box.style.cssText = 'font:12px/1.4 system-ui,sans-serif;color:#667;max-width:760px;margin:32px auto 16px;padding:10px 14px;border-top:1px solid #e3e3ea';
+    document.body.appendChild(box);
+  });
+})();
+</script></body>
+</html>
