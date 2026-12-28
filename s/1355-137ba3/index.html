@@ -1,0 +1,306 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>MCQ extractor: document text to import-ready records</title>
+<style>
+  :root { --accent: #1f7a6d; --ink: #1d2327; --muted: #5f6b73; --line: #e2e6e9; --bg: #f7f9f9; --warn: #a15c00; }
+  * { box-sizing: border-box; }
+  body { margin: 0; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif; color: var(--ink); background: var(--bg); line-height: 1.55; }
+  main { max-width: 760px; margin: 0 auto; padding: 40px 20px 24px; }
+  h1 { font-size: 1.7rem; margin: 0 0 6px; line-height: 1.25; }
+  .lede { color: var(--muted); margin: 0 0 28px; }
+  h2 { font-size: 1.1rem; margin: 32px 0 10px; }
+  label { font-weight: 600; display: block; margin-bottom: 6px; }
+  .hint { color: var(--muted); font-size: .9rem; margin: 0 0 8px; }
+  textarea { width: 100%; min-height: 300px; padding: 12px; border: 1px solid var(--line); border-radius: 8px; font: 14px/1.5 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; background: #fff; resize: vertical; }
+  .row { display: flex; gap: 10px; margin-top: 12px; flex-wrap: wrap; }
+  button { background: var(--accent); color: #fff; border: 0; border-radius: 8px; padding: 10px 20px; font-size: 1rem; cursor: pointer; }
+  button.ghost { background: #fff; color: var(--accent); border: 1px solid var(--accent); }
+  .summary { display: flex; gap: 12px; flex-wrap: wrap; margin: 16px 0; }
+  .pill { background: #fff; border: 1px solid var(--line); border-radius: 999px; padding: 4px 14px; font-size: .9rem; }
+  .card { background: #fff; border: 1px solid var(--line); border-left: 4px solid var(--accent); border-radius: 8px; padding: 14px 16px; margin-bottom: 12px; }
+  .card.review { border-left-color: var(--warn); }
+  .card h3 { font-size: 1rem; margin: 0 0 8px; }
+  .opts { list-style: none; padding: 0; margin: 0 0 8px; }
+  .opts li { padding: 3px 8px; border-radius: 6px; }
+  .opts li.correct { background: #e3f3f0; font-weight: 600; }
+  .expl { color: var(--muted); font-size: .93rem; margin: 0; }
+  .issues { color: var(--warn); font-size: .9rem; margin: 8px 0 0; padding-left: 18px; }
+  pre { background: #fff; border: 1px solid var(--line); border-radius: 8px; padding: 12px; overflow: auto; font-size: 13px; max-height: 420px; }
+  ol.steps li { margin-bottom: 6px; }
+  footer { text-align: center; color: var(--muted); font-size: .85rem; padding: 24px 0 40px; }
+  .tabs button { padding: 6px 14px; font-size: .9rem; }
+</style>
+</head>
+<body>
+<main>
+  <h1>Extract MCQs from Word/PDF text into clean question, options, answer and explanation records</h1>
+  <p class="lede">A working sample on made-up data. The real build connects to your Word/PDF files and your existing site and app database.</p>
+
+  <label for="src">Paste MCQ text (as copied from a document)</label>
+  <p class="hint">Handles "1." or "Q2)" numbering, "A." / "(b)" options, "Answer:" / "Ans -" keys, "Explanation:" / "Expl:" lines, and questions wrapped over several lines.</p>
+  <textarea id="src">1. Which vitamin deficiency causes scurvy?
+A. Vitamin A
+B. Vitamin C
+C. Vitamin D
+D. Vitamin K
+Answer: B
+Explanation: Vitamin C is needed for collagen synthesis.
+
+Q2) A 45-year-old presents with crushing chest pain
+radiating to the left arm. Most likely diagnosis?
+(a) Pneumonia
+(b) Myocardial infarction
+(c) GERD
+(d) Costochondritis
+Ans - b
+Expl: Classic presentation of acute MI.
+
+3. Drug of choice for absence seizures?
+A. Ethosuximide
+B. Phenytoin
+C. Carbamazepine
+Explanation: Ethosuximide blocks T-type calcium channels.
+
+4. Normal adult resting heart rate (beats per minute)?
+A. 30-50
+B. 60-100
+C. 110-140
+Answer: D</textarea>
+  <div class="row">
+    <button id="run">Run extraction</button>
+    <button id="reset" class="ghost">Reset sample</button>
+  </div>
+
+  <h2>Output</h2>
+  <div class="summary" id="summary"></div>
+  <div class="row tabs">
+    <button id="tabCards" class="ghost">Review view</button>
+    <button id="tabJson" class="ghost">Import JSON</button>
+  </div>
+  <div id="out" style="margin-top:14px"></div>
+
+  <h2>How the real build works</h2>
+  <ol class="steps">
+    <li>Read each Word (.docx) and PDF file and turn it into clean text, keeping line breaks and option labels.</li>
+    <li>Run this same parser over every file, so each question stays linked to its own options, answer and explanation.</li>
+    <li>Flag anything that doesn't add up (missing answer, answer not among the options, no explanation) in a review sheet before anything is uploaded.</li>
+    <li>Import the checked records into your existing database through your site's admin API or a direct database import, with subject/topic tags.</li>
+    <li>Spot-check the imported questions on both the website and the mobile app, then report counts so the totals match the source files.</li>
+  </ol>
+</main>
+<footer>Sample by Merchient</footer>
+
+<script>
+window.sampleLogic = function (input) {
+  var text = (input && typeof input.text === "string") ? input.text : "";
+  var lines = text.split(/\r?\n/);
+  var reQ = /^(?:Q\s*)?(\d+)\s*[.)]\s*(.+)$/i;
+  var reOpt = /^\(?([A-Fa-f])\s*[.)]\s*(.+)$/;
+  var reAns = /^(?:correct answer|answer|ans|key)\s*[:\-.]?\s*\(?([A-Fa-f])\)?(?![A-Za-z])/i;
+  var reExp = /^(?:explanation|expl|reason)\s*[:\-.]?\s*(.*)$/i;
+  var questions = [];
+  var cur = null;
+  var field = null;
+
+  function finish() {
+    if (!cur) return;
+    var issues = [];
+    if (cur.options.length < 2) issues.push("Fewer than 2 options");
+    var answerText = null;
+    if (cur.answer === null) {
+      issues.push("No correct answer found");
+    } else {
+      for (var i = 0; i < cur.options.length; i++) {
+        if (cur.options[i].key === cur.answer) answerText = cur.options[i].text;
+      }
+      if (answerText === null) issues.push("Answer " + cur.answer + " is not one of the options");
+    }
+    if (!cur.explanation) issues.push("No explanation");
+    questions.push({
+      number: cur.number,
+      question: cur.question,
+      options: cur.options,
+      answer: cur.answer,
+      answer_text: answerText,
+      explanation: cur.explanation,
+      issues: issues
+    });
+    cur = null;
+  }
+
+  for (var i = 0; i < lines.length; i++) {
+    var line = lines[i].trim();
+    if (!line) continue;
+    var m;
+    if ((m = line.match(reQ))) {
+      finish();
+      cur = { number: parseInt(m[1], 10), question: m[2].trim(), options: [], answer: null, explanation: "" };
+      field = "question";
+      continue;
+    }
+    if (!cur) continue;
+    if ((m = line.match(reAns))) {
+      cur.answer = m[1].toUpperCase();
+      field = null;
+      continue;
+    }
+    if ((m = line.match(reExp))) {
+      cur.explanation = m[1].trim();
+      field = "explanation";
+      continue;
+    }
+    if ((m = line.match(reOpt))) {
+      cur.options.push({ key: m[1].toUpperCase(), text: m[2].trim() });
+      field = "option";
+      continue;
+    }
+    if (field === "question") cur.question += " " + line;
+    else if (field === "option") { var o = cur.options[cur.options.length - 1]; o.text += " " + line; }
+    else if (field === "explanation") cur.explanation = (cur.explanation ? cur.explanation + " " : "") + line;
+  }
+  finish();
+
+  var ready = 0;
+  for (var j = 0; j < questions.length; j++) if (questions[j].issues.length === 0) ready++;
+  return { questions: questions, summary: { total: questions.length, ready: ready, needs_review: questions.length - ready } };
+};
+
+window.SAMPLE_TESTS = [
+  {
+    input: { text: "1. Which vitamin deficiency causes scurvy?\nA. Vitamin A\nB. Vitamin C\nC. Vitamin D\nD. Vitamin K\nAnswer: B\nExplanation: Vitamin C is needed for collagen synthesis." },
+    expect: {
+      questions: [{
+        number: 1,
+        question: "Which vitamin deficiency causes scurvy?",
+        options: [{ key: "A", text: "Vitamin A" }, { key: "B", text: "Vitamin C" }, { key: "C", text: "Vitamin D" }, { key: "D", text: "Vitamin K" }],
+        answer: "B",
+        answer_text: "Vitamin C",
+        explanation: "Vitamin C is needed for collagen synthesis.",
+        issues: []
+      }],
+      summary: { total: 1, ready: 1, needs_review: 0 }
+    }
+  },
+  {
+    input: { text: "Q2) A 45-year-old presents with chest pain\nradiating to the left arm. Most likely diagnosis?\n(a) Pneumonia\n(b) Myocardial infarction\n(c) GERD\nAns - b\nExpl: Classic presentation of MI." },
+    expect: {
+      questions: [{
+        number: 2,
+        question: "A 45-year-old presents with chest pain radiating to the left arm. Most likely diagnosis?",
+        options: [{ key: "A", text: "Pneumonia" }, { key: "B", text: "Myocardial infarction" }, { key: "C", text: "GERD" }],
+        answer: "B",
+        answer_text: "Myocardial infarction",
+        explanation: "Classic presentation of MI.",
+        issues: []
+      }],
+      summary: { total: 1, ready: 1, needs_review: 0 }
+    }
+  },
+  {
+    input: { text: "3. Drug of choice for absence seizures?\nA. Ethosuximide\nB. Phenytoin\nExplanation: Ethosuximide blocks T-type calcium channels.\n4. Normal adult resting heart rate?\nA. 30-50\nB. 60-100\nAnswer: D" },
+    expect: {
+      questions: [
+        {
+          number: 3,
+          question: "Drug of choice for absence seizures?",
+          options: [{ key: "A", text: "Ethosuximide" }, { key: "B", text: "Phenytoin" }],
+          answer: null,
+          answer_text: null,
+          explanation: "Ethosuximide blocks T-type calcium channels.",
+          issues: ["No correct answer found"]
+        },
+        {
+          number: 4,
+          question: "Normal adult resting heart rate?",
+          options: [{ key: "A", text: "30-50" }, { key: "B", text: "60-100" }],
+          answer: "D",
+          answer_text: null,
+          explanation: "",
+          issues: ["Answer D is not one of the options", "No explanation"]
+        }
+      ],
+      summary: { total: 2, ready: 0, needs_review: 2 }
+    }
+  },
+  {
+    input: { text: "" },
+    expect: { questions: [], summary: { total: 0, ready: 0, needs_review: 0 } }
+  }
+];
+
+(function () {
+  var src = document.getElementById("src");
+  var out = document.getElementById("out");
+  var sum = document.getElementById("summary");
+  var original = src.value;
+  var view = "cards";
+  var last = null;
+
+  function esc(s) { return String(s).replace(/[&<>"]/g, function (c) { return { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]; }); }
+
+  function render() {
+    if (!last) return;
+    sum.innerHTML = '<span class="pill">Questions found: <b>' + last.summary.total + '</b></span>' +
+      '<span class="pill">Ready to import: <b>' + last.summary.ready + '</b></span>' +
+      '<span class="pill">Needs review: <b>' + last.summary.needs_review + '</b></span>';
+    if (view === "json") {
+      out.innerHTML = "<pre>" + esc(JSON.stringify(last.questions, null, 2)) + "</pre>";
+      return;
+    }
+    if (!last.questions.length) { out.innerHTML = '<p class="hint">No numbered questions found.</p>'; return; }
+    out.innerHTML = last.questions.map(function (q) {
+      var opts = q.options.map(function (o) {
+        return '<li class="' + (o.key === q.answer ? "correct" : "") + '">' + esc(o.key) + ". " + esc(o.text) + (o.key === q.answer ? " ✓" : "") + "</li>";
+      }).join("");
+      var issues = q.issues.length ? '<ul class="issues">' + q.issues.map(function (x) { return "<li>" + esc(x) + "</li>"; }).join("") + "</ul>" : "";
+      return '<div class="card' + (q.issues.length ? " review" : "") + '"><h3>Q' + q.number + ". " + esc(q.question) + "</h3>" +
+        '<ul class="opts">' + opts + "</ul>" +
+        '<p class="expl"><b>Answer:</b> ' + (q.answer ? esc(q.answer) : "—") + " &nbsp; <b>Explanation:</b> " + (q.explanation ? esc(q.explanation) : "—") + "</p>" + issues + "</div>";
+    }).join("");
+  }
+
+  function run() {
+    Promise.resolve(window.sampleLogic({ text: src.value })).then(function (r) { last = r; render(); });
+  }
+
+  document.getElementById("run").addEventListener("click", run);
+  document.getElementById("reset").addEventListener("click", function () { src.value = original; run(); });
+  document.getElementById("tabCards").addEventListener("click", function () { view = "cards"; render(); });
+  document.getElementById("tabJson").addEventListener("click", function () { view = "json"; render(); });
+  run();
+})();
+</script>
+<!-- factory-selftest --><script>/* factory-selftest: runs the sample's own checks in the browser. The checker reads #selftest. */
+(function () {
+  var errors = [];
+  window.addEventListener('error', function (e) { errors.push(String(e.message || e)); });
+  function eq(a, b) { return JSON.stringify(a) === JSON.stringify(b); }
+  window.addEventListener('load', async function () {
+    var box = document.createElement('div');
+    box.id = 'selftest';
+    var tests = window.SAMPLE_TESTS || [], fn = window.sampleLogic, pass = 0, notes = [];
+    if (typeof fn !== 'function' || !tests.length) {
+      box.dataset.result = 'fail';
+      box.textContent = 'Self-test: the page has no sampleLogic or SAMPLE_TESTS';
+    } else {
+      for (var i = 0; i < tests.length; i++) {
+        var t = tests[i];
+        try {
+          var got = await fn(t.input);
+          if (eq(got, t.expect)) pass++;
+          else notes.push('check ' + (i + 1) + ': expected ' + JSON.stringify(t.expect) + ', got ' + JSON.stringify(got));
+        } catch (e) { notes.push('check ' + (i + 1) + ' threw: ' + e.message); }
+      }
+      box.dataset.result = (pass === tests.length && !errors.length) ? 'pass' : 'fail';
+      box.textContent = 'Self-test: ' + pass + ' of ' + tests.length + ' checks passed on the sample data'
+        + (notes.length ? ' (' + notes.join('; ') + ')' : '') + (errors.length ? ' Page errors: ' + errors.join('; ') : '');
+    }
+    box.style.cssText = 'font:12px/1.4 system-ui,sans-serif;color:#667;max-width:760px;margin:32px auto 16px;padding:10px 14px;border-top:1px solid #e3e3ea';
+    document.body.appendChild(box);
+  });
+})();
+</script></body>
+</html>
