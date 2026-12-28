@@ -1,0 +1,309 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Chartink alert to trade order</title>
+<style>
+*{box-sizing:border-box}
+body{margin:0;background:#f7f8f8;color:#1d2526;font:16px/1.55 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif}
+main{max-width:760px;margin:0 auto;padding:40px 20px}
+h1{font-size:1.8rem;line-height:1.25;margin:0 0 8px}
+h2{font-size:1.15rem;margin:0 0 12px}
+h3{font-size:1rem;margin:20px 0 6px}
+p{margin:0 0 12px}
+.muted{color:#566163;font-size:.93rem}
+section{background:#fff;border:1px solid #dde2e2;border-radius:10px;padding:22px;margin:24px 0}
+label{display:block;font-size:.9rem;font-weight:600}
+input,select{display:block;width:100%;margin-top:5px;padding:10px;font:inherit;font-weight:400;color:inherit;background:#fff;border:1px solid #aab4b5;border-radius:6px}
+.grid{display:grid;grid-template-columns:1fr 1fr;gap:16px;margin-top:16px}
+button{font:inherit;cursor:pointer;border-radius:6px;padding:8px 13px;border:1px solid #aab4b5;background:#fff;color:inherit}
+button.main{background:#0b6b63;border-color:#0b6b63;color:#fff;font-weight:600;padding:11px 26px}
+input:focus-visible,select:focus-visible,button:focus-visible{outline:3px solid #0b6b63;outline-offset:2px}
+.row{display:flex;flex-wrap:wrap;gap:8px;margin:14px 0}
+pre{background:#f0f3f3;border-radius:6px;padding:14px;margin:0;font-size:.86rem;white-space:pre-wrap;overflow-wrap:anywhere}
+table{width:100%;border-collapse:collapse;font-size:.9rem}
+th,td{text-align:left;padding:8px 6px;border-bottom:1px solid #e4e8e8;vertical-align:top;overflow-wrap:anywhere}
+.result{border-top:1px solid #dde2e2;margin-top:24px;padding-top:4px}
+.verdict{font-weight:600}
+.ok{color:#0b6b63}
+.no{color:#a32d22}
+.scroll{overflow-x:auto}
+li{margin-bottom:8px}
+footer{text-align:center;color:#566163;font-size:.9rem}
+@media(max-width:520px){.grid{grid-template-columns:1fr}section{padding:16px}main{padding-top:24px}}
+</style>
+</head>
+<body>
+<main>
+<h1>Place a new trade from a Chartink alert</h1>
+<p class="muted">A working sample on made-up data. The real build connects to Chartink and your broker's order API.</p>
+
+<section>
+<h2>Send an alert</h2>
+<label>Stock symbol (separate several with commas)
+<input id="stocks" value="DEMOALPHA, DEMOCEDAR" autocomplete="off" spellcheck="false"></label>
+<p class="muted" style="margin-top:14px;margin-bottom:0">Or load a situation:</p>
+<div class="row" id="presets"></div>
+<div class="grid">
+<label>Day<select id="day"><option>Mon</option><option>Tue</option><option>Wed</option><option>Thu</option><option>Fri</option><option>Sat</option><option>Sun</option></select></label>
+<label>Time alert arrives (IST)<input id="time" type="time" value="10:20"></label>
+<label>Open positions<input id="open" value="DEMOFOXTROT" autocomplete="off" spellcheck="false"></label>
+<label>Already traded today<input id="traded" value="DEMOFOXTROT" autocomplete="off" spellcheck="false"></label>
+<label>Maximum open positions<input id="max" type="number" min="1" step="1" value="3"></label>
+<label>Capital per trade (₹)<input id="capital" type="number" min="1" value="25000"></label>
+<label>Stop loss (%)<input id="sl" type="number" min="0.1" max="99" step="0.1" value="1"></label>
+<label>Target (%)<input id="target" type="number" min="0.1" step="0.1" value="2"></label>
+</div>
+<div class="row" style="margin-top:22px;margin-bottom:0"><button class="main" id="run">Run</button></div>
+<p id="error" class="no" role="alert" style="margin:10px 0 0"></p>
+</section>
+
+<section id="output" aria-live="polite"></section>
+
+<section>
+<h2>Made-up market data used here</h2>
+<div class="scroll"><table><thead><tr><th>Symbol</th><th>Price</th><th>20 EMA</th><th>Volume vs average</th></tr></thead><tbody id="quotes"></tbody></table></div>
+<p class="muted" style="margin-top:12px;margin-bottom:0">The two strategy rules (price above 20 EMA, volume at least 1.5 times average) are stand-ins. Your existing rules replace them.</p>
+</section>
+
+<section>
+<h2>How the real build works</h2>
+<ol style="margin:0;padding-left:22px">
+<li>Your Chartink scan alert posts to a private webhook address on your server.</li>
+<li>The webhook takes only the stock symbols from the alert and matches them to your broker's symbol list.</li>
+<li>Live price and candles come from your data feed, and your existing strategy rules run on them.</li>
+<li>Safety checks run: market hours and exchange holidays, duplicate signals, position limit.</li>
+<li>If everything passes, the order goes to your broker's API. Every alert is logged with its order or its rejection reason.</li>
+</ol>
+</section>
+<footer>Sample by Merchient</footer>
+</main>
+
+<script>
+var QUOTES = {
+  DEMOALPHA: { price: 500, ema20: 480, volume: 300000, avgVolume: 150000 },
+  DEMOBRAVO: { price: 1250, ema20: 1200, volume: 90000, avgVolume: 50000 },
+  DEMOCEDAR: { price: 240, ema20: 255, volume: 200000, avgVolume: 100000 },
+  DEMODELTA: { price: 82.4, ema20: 80, volume: 110000, avgVolume: 100000 },
+  DEMOECHO: { price: 30000, ema20: 29500, volume: 8000, avgVolume: 4000 }
+};
+
+function parseSymbols(text) {
+  return String(text || "").split(",").map(function (s) {
+    return s.trim().toUpperCase().replace(/^NSE:/, "").trim();
+  }).filter(Boolean);
+}
+
+// Round to the 0.05 price step
+function tick(n) { return Number((Math.round(n * 20) / 20).toFixed(2)); }
+
+window.sampleLogic = function (input) {
+  var s = input.settings;
+  var symbols = parseSymbols(input.payload.stocks); // only the symbol is read from the alert
+  var open = input.openPositions.slice();
+  var traded = input.tradedToday.slice();
+  var weekday = ["Mon", "Tue", "Wed", "Thu", "Fri"].indexOf(input.clock.day) !== -1;
+  var marketOpen = weekday && input.clock.time >= "09:15" && input.clock.time < "15:30";
+  var reasons = {
+    symbolKnown: "Unknown symbol",
+    marketOpen: "Market closed",
+    notDuplicate: "Duplicate signal",
+    positionLimit: "Position limit reached",
+    aboveEma: "Strategy rule failed: price is not above 20 EMA",
+    volume: "Strategy rule failed: volume is below 1.5x average",
+    quantity: "Capital per trade is too small for one share"
+  };
+
+  var results = symbols.map(function (symbol) {
+    var q = Object.prototype.hasOwnProperty.call(QUOTES, symbol) ? QUOTES[symbol] : null;
+    var qty = q ? Math.floor(s.capitalPerTrade / q.price) : 0;
+    var checks = {
+      symbolKnown: q !== null,
+      marketOpen: marketOpen,
+      notDuplicate: open.indexOf(symbol) === -1 && traded.indexOf(symbol) === -1,
+      positionLimit: open.length < s.maxPositions,
+      aboveEma: q ? q.price > q.ema20 : null,
+      volume: q ? q.volume >= 1.5 * q.avgVolume : null,
+      quantity: q ? qty >= 1 : null
+    };
+    var failed = Object.keys(checks).filter(function (k) { return checks[k] === false; })[0];
+    if (failed) {
+      return { symbol: symbol, decision: "REJECT", reason: reasons[failed], checks: checks, order: null };
+    }
+    open.push(symbol);
+    traded.push(symbol);
+    return {
+      symbol: symbol, decision: "PLACE", reason: "All checks passed", checks: checks,
+      order: {
+        exchange: "NSE", symbol: symbol, side: "BUY", type: "MARKET", product: "MIS", quantity: qty,
+        stopLoss: tick(q.price * (100 - s.stopLossPct) / 100),
+        target: tick(q.price * (100 + s.targetPct) / 100)
+      }
+    };
+  });
+  return { status: symbols.length ? "PROCESSED" : "NO_SYMBOL", symbols: symbols, results: results, openPositionsAfter: open };
+};
+
+window.SAMPLE_TESTS = [
+  { // clean signal: 25000 / 500 = 50 shares
+    input: { payload: { stocks: "DEMOALPHA" }, clock: { day: "Mon", time: "10:20" }, openPositions: [], tradedToday: [], settings: { maxPositions: 3, capitalPerTrade: 25000, stopLossPct: 1, targetPct: 2 } },
+    expect: { status: "PROCESSED", symbols: ["DEMOALPHA"], results: [
+      { symbol: "DEMOALPHA", decision: "PLACE", reason: "All checks passed",
+        checks: { symbolKnown: true, marketOpen: true, notDuplicate: true, positionLimit: true, aboveEma: true, volume: true, quantity: true },
+        order: { exchange: "NSE", symbol: "DEMOALPHA", side: "BUY", type: "MARKET", product: "MIS", quantity: 50, stopLoss: 495, target: 510 } }
+    ], openPositionsAfter: ["DEMOALPHA"] }
+  },
+  { // already traded today
+    input: { payload: { stocks: "DEMOALPHA" }, clock: { day: "Tue", time: "11:00" }, openPositions: [], tradedToday: ["DEMOALPHA"], settings: { maxPositions: 3, capitalPerTrade: 25000, stopLossPct: 1, targetPct: 2 } },
+    expect: { status: "PROCESSED", symbols: ["DEMOALPHA"], results: [
+      { symbol: "DEMOALPHA", decision: "REJECT", reason: "Duplicate signal",
+        checks: { symbolKnown: true, marketOpen: true, notDuplicate: false, positionLimit: true, aboveEma: true, volume: true, quantity: true }, order: null }
+    ], openPositionsAfter: [] }
+  },
+  { // exactly at the close
+    input: { payload: { stocks: "DEMOBRAVO" }, clock: { day: "Fri", time: "15:30" }, openPositions: [], tradedToday: [], settings: { maxPositions: 3, capitalPerTrade: 25000, stopLossPct: 1, targetPct: 2 } },
+    expect: { status: "PROCESSED", symbols: ["DEMOBRAVO"], results: [
+      { symbol: "DEMOBRAVO", decision: "REJECT", reason: "Market closed",
+        checks: { symbolKnown: true, marketOpen: false, notDuplicate: true, positionLimit: true, aboveEma: true, volume: true, quantity: true }, order: null }
+    ], openPositionsAfter: [] }
+  },
+  { // one slot left, two symbols in one alert
+    input: { payload: { stocks: "nse:demobravo, DEMOALPHA" }, clock: { day: "Wed", time: "09:15" }, openPositions: ["DEMOFOXTROT"], tradedToday: [], settings: { maxPositions: 2, capitalPerTrade: 25000, stopLossPct: 1, targetPct: 2 } },
+    expect: { status: "PROCESSED", symbols: ["DEMOBRAVO", "DEMOALPHA"], results: [
+      { symbol: "DEMOBRAVO", decision: "PLACE", reason: "All checks passed",
+        checks: { symbolKnown: true, marketOpen: true, notDuplicate: true, positionLimit: true, aboveEma: true, volume: true, quantity: true },
+        order: { exchange: "NSE", symbol: "DEMOBRAVO", side: "BUY", type: "MARKET", product: "MIS", quantity: 20, stopLoss: 1237.5, target: 1275 } },
+      { symbol: "DEMOALPHA", decision: "REJECT", reason: "Position limit reached",
+        checks: { symbolKnown: true, marketOpen: true, notDuplicate: true, positionLimit: false, aboveEma: true, volume: true, quantity: true }, order: null }
+    ], openPositionsAfter: ["DEMOFOXTROT", "DEMOBRAVO"] }
+  },
+  { // edge case: alert with no usable symbol
+    input: { payload: { stocks: " , " }, clock: { day: "Mon", time: "10:20" }, openPositions: [], tradedToday: [], settings: { maxPositions: 3, capitalPerTrade: 25000, stopLossPct: 1, targetPct: 2 } },
+    expect: { status: "NO_SYMBOL", symbols: [], results: [], openPositionsAfter: [] }
+  }
+];
+
+(function () {
+  function $(id) { return document.getElementById(id); }
+  function el(tag, text, cls) {
+    var e = document.createElement(tag);
+    if (text !== undefined) e.textContent = text;
+    if (cls) e.className = cls;
+    return e;
+  }
+  var labels = {
+    symbolKnown: "Symbol is in the broker list", marketOpen: "Market is open (Mon to Fri, 09:15 to 15:30)",
+    notDuplicate: "Not already open or traded today", positionLimit: "Room under the position limit",
+    aboveEma: "Strategy rule: price above 20 EMA", volume: "Strategy rule: volume at least 1.5x average",
+    quantity: "Capital buys at least one share"
+  };
+  var base = { stocks: "DEMOALPHA", day: "Mon", time: "10:20", open: "", traded: "", max: 3, capital: 25000, sl: 1, target: 2 };
+  var presets = {
+    "Clean signal": {},
+    "Duplicate signal": { open: "DEMOALPHA", traded: "DEMOALPHA" },
+    "Market closed": { time: "16:05" },
+    "Position limit": { stocks: "DEMOALPHA, DEMOBRAVO", open: "DEMOFOXTROT, DEMOGOLF" },
+    "Strategy rule fails": { stocks: "DEMOCEDAR, DEMODELTA" }
+  };
+
+  function run() {
+    var settings = { maxPositions: +$("max").value, capitalPerTrade: +$("capital").value, stopLossPct: +$("sl").value, targetPct: +$("target").value };
+    var valid = $("time").value && settings.maxPositions >= 1 && settings.capitalPerTrade > 0 &&
+      settings.stopLossPct > 0 && settings.stopLossPct < 100 && settings.targetPct > 0;
+    var out = $("output");
+    out.textContent = "";
+    $("error").textContent = valid ? "" : "Enter a time, and numbers above zero for the limits (stop loss under 100%).";
+    out.hidden = !valid;
+    if (!valid) return;
+
+    var payload = { stocks: $("stocks").value, triggered_at: $("time").value, scan_name: "Sample breakout scan", alert_name: "Sample alert" };
+    var res = window.sampleLogic({
+      payload: payload, clock: { day: $("day").value, time: $("time").value },
+      openPositions: parseSymbols($("open").value), tradedToday: parseSymbols($("traded").value), settings: settings
+    });
+
+    out.append(el("h2", "What the automation would do"),
+      el("h3", "Alert received (simplified)"), el("pre", JSON.stringify(payload, null, 2)),
+      el("h3", "What it reads from the alert"), el("pre", JSON.stringify({ symbols: res.symbols }, null, 2)));
+    if (res.status === "NO_SYMBOL") {
+      out.append(el("p", "No symbol in the alert, so no order is placed.", "verdict no"));
+      return;
+    }
+    res.results.forEach(function (r) {
+      var placed = r.decision === "PLACE";
+      var box = el("div", undefined, "result");
+      box.append(el("h3", r.symbol), el("p", placed ? "Order placed" : "Rejected: " + r.reason, "verdict " + (placed ? "ok" : "no")));
+      var table = el("table"), body = el("tbody");
+      Object.keys(r.checks).forEach(function (k) {
+        var v = r.checks[k], tr = el("tr");
+        tr.append(el("td", labels[k]), el("td", v === null ? "No data" : v ? "Pass" : "Fail", v === null ? "muted" : v ? "ok" : "no"));
+        body.append(tr);
+      });
+      table.append(body);
+      box.append(table);
+      if (placed) box.append(el("h3", "Order sent to the broker"), el("pre", JSON.stringify(r.order, null, 2)));
+      out.append(box);
+    });
+    var placedSymbols = res.results.filter(function (r) { return r.order; }).map(function (r) { return r.symbol; });
+    if (placedSymbols.length) {
+      var again = el("button", "Keep these trades and send the alert again");
+      again.style.marginTop = "20px";
+      again.addEventListener("click", function () {
+        $("open").value = res.openPositionsAfter.join(", ");
+        $("traded").value = parseSymbols($("traded").value).concat(placedSymbols).join(", ");
+        run();
+      });
+      out.append(again);
+    }
+  }
+
+  Object.keys(presets).forEach(function (name) {
+    var b = el("button", name);
+    b.addEventListener("click", function () {
+      var values = Object.assign({}, base, presets[name]);
+      Object.keys(values).forEach(function (id) { $(id).value = values[id]; });
+      run();
+    });
+    $("presets").append(b);
+  });
+  Object.keys(QUOTES).forEach(function (sym) {
+    var q = QUOTES[sym], tr = el("tr");
+    [sym, "₹" + q.price, "₹" + q.ema20, (q.volume / q.avgVolume).toFixed(1) + "x"].forEach(function (t) { tr.append(el("td", t)); });
+    $("quotes").append(tr);
+  });
+  $("run").addEventListener("click", run);
+  run();
+})();
+</script>
+<!-- factory-selftest --><script>/* factory-selftest: runs the sample's own checks in the browser. The checker reads #selftest. */
+(function () {
+  var errors = [];
+  window.addEventListener('error', function (e) { errors.push(String(e.message || e)); });
+  function eq(a, b) { return JSON.stringify(a) === JSON.stringify(b); }
+  window.addEventListener('load', async function () {
+    var box = document.createElement('div');
+    box.id = 'selftest';
+    var tests = window.SAMPLE_TESTS || [], fn = window.sampleLogic, pass = 0, notes = [];
+    if (typeof fn !== 'function' || !tests.length) {
+      box.dataset.result = 'fail';
+      box.textContent = 'Self-test: the page has no sampleLogic or SAMPLE_TESTS';
+    } else {
+      for (var i = 0; i < tests.length; i++) {
+        var t = tests[i];
+        try {
+          var got = await fn(t.input);
+          if (eq(got, t.expect)) pass++;
+          else notes.push('check ' + (i + 1) + ': expected ' + JSON.stringify(t.expect) + ', got ' + JSON.stringify(got));
+        } catch (e) { notes.push('check ' + (i + 1) + ' threw: ' + e.message); }
+      }
+      box.dataset.result = (pass === tests.length && !errors.length) ? 'pass' : 'fail';
+      box.textContent = 'Self-test: ' + pass + ' of ' + tests.length + ' checks passed on the sample data'
+        + (notes.length ? ' (' + notes.join('; ') + ')' : '') + (errors.length ? ' Page errors: ' + errors.join('; ') : '');
+    }
+    box.style.cssText = 'font:12px/1.4 system-ui,sans-serif;color:#667;max-width:760px;margin:32px auto 16px;padding:10px 14px;border-top:1px solid #e3e3ea';
+    document.body.appendChild(box);
+  });
+})();
+</script></body>
+</html>
